@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { cookies } from "next/headers";
 import {
   COOKIE_ACTIVE_SPACE,
@@ -37,140 +38,160 @@ function getMonthEndDate(month: string): string {
   return `${yearStr}-${monthStr}-${String(lastDay).padStart(2, "0")}`;
 }
 
-export async function getCurrentUserProfile(): Promise<{
-  profile: Profile | null;
-  mode: "supabase";
-}> {
-  if (!isSupabaseConfigured()) {
-    return { profile: null, mode: "supabase" };
-  }
+const getSupabase = cache(async () => createSupabaseServerClient());
 
-  const supabase = await createSupabaseServerClient();
+const getAuthUserId = cache(async (): Promise<string | null> => {
+  if (!isSupabaseConfigured()) return null;
+  const supabase = await getSupabase();
   const {
     data: { user },
   } = await supabase.auth.getUser();
+  return user?.id ?? null;
+});
 
-  if (!user) {
-    return { profile: null, mode: "supabase" };
-  }
+export const getCurrentUserProfile = cache(
+  async (): Promise<{
+    profile: Profile | null;
+    mode: "supabase";
+  }> => {
+    const userId = await getAuthUserId();
+    if (!userId) return { profile: null, mode: "supabase" };
 
-  const { data: profileData } = await supabase
-    .from("profiles")
-    .select("*")
-    .eq("id", user.id)
-    .single();
-
-  if (profileData) {
-    return { profile: profileData as Profile, mode: "supabase" };
-  }
-
-  return { profile: null, mode: "supabase" };
-}
-
-export async function getAppSessionContext(
-  requestedSpaceId?: string
-): Promise<AppSessionContext | null> {
-  const { profile } = await getCurrentUserProfile();
-  if (!profile) return null;
-
-  const cookieStore = await cookies();
-  const preferredSpaceId =
-    requestedSpaceId || cookieStore.get(COOKIE_ACTIVE_SPACE)?.value;
-
-  const supabase = await createSupabaseServerClient();
-  const { data: memberships } = await supabase
-    .from("space_members")
-    .select("space_id, role, spaces(id, name, type, created_by, created_at)")
-    .eq("user_id", profile.id);
-
-  const spaces: SpaceWithRole[] = [];
-  for (const m of memberships ?? []) {
-    const rawSpace = Array.isArray(m.spaces) ? m.spaces[0] : m.spaces;
-    if (!rawSpace) continue;
-    const { count } = await supabase
-      .from("space_members")
-      .select("*", { count: "exact", head: true })
-      .eq("space_id", rawSpace.id);
-
-    spaces.push({
-      id: rawSpace.id,
-      name: rawSpace.name,
-      type: rawSpace.type,
-      created_by: rawSpace.created_by,
-      created_at: rawSpace.created_at,
-      role: m.role,
-      member_count: count ?? 1,
-    });
-  }
-
-  if (spaces.length === 0) return null;
-
-  const activeSpace =
-    spaces.find((s) => s.id === preferredSpaceId) ?? spaces[0];
-
-  const [membersRes, walletsRes, categoriesRes] = await Promise.all([
-    supabase
-      .from("space_members")
-      .select("id, space_id, user_id, role, joined_at, profiles(*)")
-      .eq("space_id", activeSpace.id),
-    supabase
-      .from("wallets")
+    const supabase = await getSupabase();
+    const { data } = await supabase
+      .from("profiles")
       .select("*")
-      .eq("space_id", activeSpace.id)
-      .eq("is_archived", false)
-      .order("created_at", { ascending: true }),
-    supabase
-      .from("categories")
-      .select("*")
-      .eq("space_id", activeSpace.id)
-      .eq("is_active", true)
-      .order("name", { ascending: true }),
-  ]);
+      .eq("id", userId)
+      .single();
 
-  const members: SpaceMemberWithProfile[] = (membersRes.data ?? []).map(
-    (item) => {
-      const prof = Array.isArray(item.profiles)
-        ? item.profiles[0]
-        : item.profiles;
-      return {
-        id: item.id,
-        space_id: item.space_id,
-        user_id: item.user_id,
-        role: item.role,
-        joined_at: item.joined_at,
-        profile: (prof as Profile) ?? profile,
-      };
+    return { profile: (data as Profile | null) ?? null, mode: "supabase" };
+  }
+);
+
+export const getAppSessionContext = cache(
+  async (requestedSpaceId?: string): Promise<AppSessionContext | null> => {
+    const userId = await getAuthUserId();
+    if (!userId) return null;
+
+    const supabase = await getSupabase();
+    const cookieStore = await cookies();
+    const preferredSpaceId =
+      requestedSpaceId || cookieStore.get(COOKIE_ACTIVE_SPACE)?.value;
+
+    const [{ profile }, membershipsRes] = await Promise.all([
+      getCurrentUserProfile(),
+      supabase
+        .from("space_members")
+        .select(
+          "space_id, role, spaces(id, name, type, created_by, created_at)"
+        )
+        .eq("user_id", userId),
+    ]);
+
+    if (!profile) return null;
+
+    const baseSpaces: Omit<SpaceWithRole, "member_count">[] = [];
+    for (const m of membershipsRes.data ?? []) {
+      const rawSpace = Array.isArray(m.spaces) ? m.spaces[0] : m.spaces;
+      if (!rawSpace) continue;
+      baseSpaces.push({
+        id: rawSpace.id,
+        name: rawSpace.name,
+        type: rawSpace.type,
+        created_by: rawSpace.created_by,
+        created_at: rawSpace.created_at,
+        role: m.role,
+      });
     }
-  );
 
-  return {
-    user: profile,
-    spaces,
-    activeSpace,
-    members,
-    wallets: ((walletsRes.data ?? []) as Wallet[]).map((w) => ({
-      ...w,
-      balance: Number(w.balance),
-    })),
-    categories: (categoriesRes.data ?? []) as Category[],
-    storageMode: "supabase",
-  };
+    if (baseSpaces.length === 0) return null;
+
+    const activeBase =
+      baseSpaces.find((s) => s.id === preferredSpaceId) ?? baseSpaces[0];
+
+    const [countsRes, membersRes, walletsRes, categoriesRes] =
+      await Promise.all([
+        supabase
+          .from("space_members")
+          .select("space_id")
+          .in(
+            "space_id",
+            baseSpaces.map((s) => s.id)
+          ),
+        supabase
+          .from("space_members")
+          .select("id, space_id, user_id, role, joined_at, profiles(*)")
+          .eq("space_id", activeBase.id),
+        supabase
+          .from("wallets")
+          .select("*")
+          .eq("space_id", activeBase.id)
+          .eq("is_archived", false)
+          .order("created_at", { ascending: true }),
+        supabase
+          .from("categories")
+          .select("*")
+          .eq("space_id", activeBase.id)
+          .eq("is_active", true)
+          .order("name", { ascending: true }),
+      ]);
+
+    const memberCounts = new Map<string, number>();
+    for (const row of countsRes.data ?? []) {
+      memberCounts.set(row.space_id, (memberCounts.get(row.space_id) ?? 0) + 1);
+    }
+
+    const spaces: SpaceWithRole[] = baseSpaces.map((s) => ({
+      ...s,
+      member_count: memberCounts.get(s.id) ?? 1,
+    }));
+    const activeSpace = spaces.find((s) => s.id === activeBase.id) ?? spaces[0];
+
+    const members: SpaceMemberWithProfile[] = (membersRes.data ?? []).map(
+      (item) => {
+        const prof = Array.isArray(item.profiles)
+          ? item.profiles[0]
+          : item.profiles;
+        return {
+          id: item.id,
+          space_id: item.space_id,
+          user_id: item.user_id,
+          role: item.role,
+          joined_at: item.joined_at,
+          profile: (prof as Profile) ?? profile,
+        };
+      }
+    );
+
+    return {
+      user: profile,
+      spaces,
+      activeSpace,
+      members,
+      wallets: ((walletsRes.data ?? []) as Wallet[]).map((w) => ({
+        ...w,
+        balance: Number(w.balance),
+      })),
+      categories: (categoriesRes.data ?? []) as Category[],
+      storageMode: "supabase",
+    };
+  }
+);
+
+interface TransactionFilters {
+  month?: string;
+  walletId?: string;
+  categoryId?: string;
+  type?: string;
+  search?: string;
+  limit?: number;
 }
 
-export async function getSpaceTransactions(
+async function fetchSpaceTransactions(
   spaceId: string,
-  filters?: {
-    month?: string;
-    walletId?: string;
-    categoryId?: string;
-    type?: string;
-    search?: string;
-    limit?: number;
-  }
+  filters?: TransactionFilters
 ): Promise<TransactionWithRelations[]> {
-  if (!isSupabaseConfigured()) return [];
-
-  const supabase = await createSupabaseServerClient();
+  const supabase = await getSupabase();
   let query = supabase
     .from("transactions")
     .select("*")
@@ -201,9 +222,12 @@ export async function getSpaceTransactions(
   const [{ data: txs }, { data: wallets }, { data: categories }, { data: profiles }] =
     await Promise.all([
       query,
-      supabase.from("wallets").select("*").eq("space_id", spaceId),
-      supabase.from("categories").select("*").eq("space_id", spaceId),
-      supabase.from("profiles").select("*"),
+      supabase.from("wallets").select("id, name, color").eq("space_id", spaceId),
+      supabase
+        .from("categories")
+        .select("id, name, icon, color")
+        .eq("space_id", spaceId),
+      supabase.from("profiles").select("id, full_name"),
     ]);
 
   const walletMap = new Map((wallets ?? []).map((w) => [w.id, w]));
@@ -246,13 +270,36 @@ export async function getSpaceTransactions(
   return enriched;
 }
 
+const getAllSpaceTransactionsCached = cache((spaceId: string) =>
+  fetchSpaceTransactions(spaceId)
+);
+
+export async function getSpaceTransactions(
+  spaceId: string,
+  filters?: TransactionFilters
+): Promise<TransactionWithRelations[]> {
+  if (!isSupabaseConfigured()) return [];
+
+  const hasRealFilter = Object.entries(filters ?? {}).some(
+    ([key, value]) =>
+      key !== "limit" && value !== undefined && value !== "" && value !== "all"
+  );
+
+  if (!hasRealFilter) {
+    const all = await getAllSpaceTransactionsCached(spaceId);
+    return filters?.limit ? all.slice(0, filters.limit) : all;
+  }
+
+  return fetchSpaceTransactions(spaceId, filters);
+}
+
 export async function getSpaceBudgetsWithProgress(
   spaceId: string,
   month: string = getCurrentMonthKey()
 ): Promise<BudgetWithProgress[]> {
   if (!isSupabaseConfigured()) return [];
 
-  const supabase = await createSupabaseServerClient();
+  const supabase = await getSupabase();
   const [{ data: budgets }, { data: categories }, { data: txs }] =
     await Promise.all([
       supabase
@@ -311,7 +358,7 @@ export async function getSpaceSplitBills(
 ): Promise<SplitBillWithParticipants[]> {
   if (!isSupabaseConfigured()) return [];
 
-  const supabase = await createSupabaseServerClient();
+  const supabase = await getSupabase();
   const [{ data: bills }, { data: profiles }, { data: wallets }] =
     await Promise.all([
       supabase
@@ -504,7 +551,7 @@ export async function getSpaceAnalytics(
 export async function getSpaceInvites(spaceId: string): Promise<SpaceInvite[]> {
   if (!isSupabaseConfigured()) return [];
 
-  const supabase = await createSupabaseServerClient();
+  const supabase = await getSupabase();
   const { data } = await supabase
     .from("space_invites")
     .select("*")
@@ -519,7 +566,7 @@ export async function getInvitePreviewByCode(
   if (!isSupabaseConfigured()) return null;
 
   const cleanCode = code.trim().toUpperCase();
-  const supabase = await createSupabaseServerClient();
+  const supabase = await getSupabase();
   const { data: invite } = await supabase
     .from("space_invites")
     .select("*, spaces(name), profiles(full_name)")

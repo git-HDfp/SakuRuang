@@ -27,7 +27,7 @@ export async function updateSession(request: NextRequest) {
 
   let isAuthenticated = false;
 
-  if (isSupabaseConfigured()) {
+  if ((isProtected || isAuthRoute) && isSupabaseConfigured()) {
     const supabase = createServerClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
@@ -57,11 +57,19 @@ export async function updateSession(request: NextRequest) {
       }
     );
 
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
-    isAuthenticated = Boolean(user);
+    if (isAuthRoute) {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      isAuthenticated = Boolean(user);
+    } else {
+      // getSession membaca cookie (tanpa round-trip jaringan ke Supabase);
+      // verifikasi penuh tetap dilakukan getUser() di Server Component.
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      isAuthenticated = Boolean(session);
+    }
   }
 
   if (isProtected && !isAuthenticated) {
