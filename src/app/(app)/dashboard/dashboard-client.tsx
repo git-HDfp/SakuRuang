@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { LayoutGroup, motion } from "motion/react";
 import {
@@ -13,19 +14,45 @@ import {
   ChartPieSlice,
   Plus,
   Receipt,
-  Sparkle,
   UsersThree,
   Wallet as WalletIcon,
 } from "@phosphor-icons/react";
 import { BezelCard } from "@/components/ui/bezel-card";
 import { CategoryIcon } from "@/components/ui/category-icon";
-import { EmptyState } from "@/components/ui/empty-state";
+import { EmptyState, SkeletonBlock } from "@/components/ui/empty-state";
 import { ModalSheet } from "@/components/ui/modal-sheet";
-import { TransactionForm } from "@/components/transactions/transaction-form";
-import {
-  CashflowTrendChart,
-  CategoryDonutChart,
-} from "@/components/analytics/charts";
+
+const TransactionForm = dynamic(
+  () =>
+    import("@/components/transactions/transaction-form").then(
+      (mod) => mod.TransactionForm
+    ),
+  {
+    loading: () => <SkeletonBlock className="h-[360px] w-full" />,
+  }
+);
+
+const CashflowTrendChart = dynamic(
+  () =>
+    import("@/components/analytics/charts").then(
+      (mod) => mod.CashflowTrendChart
+    ),
+  {
+    ssr: false,
+    loading: () => <SkeletonBlock className="h-[290px] w-full" />,
+  }
+);
+
+const CategoryDonutChart = dynamic(
+  () =>
+    import("@/components/analytics/charts").then(
+      (mod) => mod.CategoryDonutChart
+    ),
+  {
+    ssr: false,
+    loading: () => <SkeletonBlock className="h-[240px] w-full" />,
+  }
+);
 import {
   formatDateID,
   formatIDR,
@@ -42,6 +69,8 @@ import type {
   TransactionType,
   TransactionWithRelations,
 } from "@/lib/types/database";
+
+const EASE_OUT: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 export function DashboardClient({
   session,
@@ -85,7 +114,6 @@ export function DashboardClient({
     0
   );
 
-  // Reorder wallets so clicked wallet floats up to #1 spot and others blur
   const orderedWallets = useMemo(() => {
     const base = session.wallets.slice(0, 4);
     if (!focusedWalletId) return base;
@@ -95,7 +123,6 @@ export function DashboardClient({
     return [selected, ...others];
   }, [session.wallets, focusedWalletId]);
 
-  // Reorder budgets so clicked budget floats up to #1 spot and others blur
   const orderedBudgets = useMemo(() => {
     const base = budgets.slice(0, 4);
     if (!focusedBudgetId) return base;
@@ -115,27 +142,13 @@ export function DashboardClient({
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-pill-animated px-3 py-1 text-xs font-semibold text-white shadow-xs">
-              {session.activeSpace.type === "family" ? (
-                <>
-                  <UsersThree size={14} weight="duotone" />
-                  <span>
-                    Ruang Keluarga · {session.activeSpace.member_count} Anggota
-                  </span>
-                </>
-              ) : (
-                <>
-                  <Sparkle size={13} weight="duotone" />
-                  <span>Ruang Pribadi</span>
-                </>
-              )}
-            </span>
-            <span className="text-xs font-medium text-[#52635D]">
-              {formatMonthLabel(currentMonth)}
-            </span>
-          </div>
-          <h1 className="mt-2 text-2xl md:text-3xl font-semibold tracking-tight text-[#101A17]">
+          <p className="text-xs text-[#5A655E]">
+            {session.activeSpace.type === "family"
+              ? `Ruang keluarga · ${session.activeSpace.member_count} anggota`
+              : "Ruang pribadi"}{" "}
+            · {formatMonthLabel(currentMonth)}
+          </p>
+          <h1 className="mt-1 text-2xl md:text-3xl font-medium tracking-[-0.02em] text-[#141916]">
             {session.activeSpace.name}
           </h1>
         </div>
@@ -144,111 +157,113 @@ export function DashboardClient({
           <button
             type="button"
             onClick={() => openQuickTransaction("transfer")}
-            className="min-h-[42px] rounded-full bg-white hover:bg-[#E2F4EE] text-[#101A17] ring-1 ring-[#0D6E52]/15 px-4 py-2 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="min-h-[40px] rounded-lg bg-white hover:bg-[#EFEFE9] active:scale-[0.98] text-[#141916] border border-[#141916]/[0.1] px-3.5 py-2 text-xs font-medium flex items-center gap-1.5 transition-[background-color,transform] duration-150 cursor-pointer"
           >
-            <ArrowsLeftRight size={15} weight="bold" className="text-[#0D6E52]" />
-            <span>Transfer Kantong</span>
+            <ArrowsLeftRight
+              size={15}
+              weight="regular"
+              className="text-[#5A655E]"
+            />
+            <span>Transfer kantong</span>
           </button>
 
           <button
             type="button"
             onClick={() => openQuickTransaction("expense")}
-            className="min-h-[42px] rounded-full bg-teal-pill-animated hover:opacity-95 active:scale-[0.98] text-white px-4 py-2 text-xs font-semibold flex items-center gap-2 shadow-md transition-all cursor-pointer"
+            className="min-h-[40px] rounded-lg bg-[#0D6E52] hover:bg-[#095740] active:scale-[0.98] text-white px-4 py-2 text-xs font-medium flex items-center gap-2 transition-[background-color,transform] duration-150 cursor-pointer"
           >
-            <Calculator size={16} weight="duotone" />
-            <span>+ Catat dengan Kalkulator</span>
+            <Calculator size={15} weight="regular" />
+            <span>Catat transaksi</span>
           </button>
         </div>
       </div>
 
-      {/* Asymmetric Bento Row 1: Animated Teal Gradient Hero (7 cols) + Interactive Multi-Kantong (5 cols) */}
+      {/* Row 1: Balance Hero (7 cols) + Multi-Kantong (5 cols) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Col 7: Animated Teal Aurora Hero Card */}
         <BezelCard variant="teal-hero" className="lg:col-span-7">
           <div>
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 backdrop-blur-xs px-3 py-1 text-xs font-medium text-white/95">
-                <Sparkle size={13} weight="fill" className="text-[#7AF0CB]" />
-                <span>Total Saldo Aktif ({session.wallets.length} Kantong)</span>
+              <span className="text-xs text-white/75">
+                Total saldo aktif ·{" "}
+                <span className="font-mono tabular-nums">
+                  {session.wallets.length}
+                </span>{" "}
+                kantong
               </span>
               <Link
                 href="/family"
-                className="rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-xs px-3 py-1 text-xs font-medium text-white flex items-center gap-1.5 transition-colors"
+                className="rounded-lg bg-white/10 hover:bg-white/16 px-3 py-1.5 text-xs font-medium text-white flex items-center gap-1.5 transition-colors duration-150"
               >
-                <UsersThree size={15} weight="duotone" />
+                <UsersThree size={15} weight="regular" />
                 <span>
                   {session.activeSpace.type === "family"
-                    ? "Kelola Anggota & Invite"
-                    : "Tautkan Ruang Keluarga"}
+                    ? "Kelola anggota"
+                    : "Tautkan ruang keluarga"}
                 </span>
               </Link>
             </div>
 
-            <p className="mt-4 font-mono text-3xl md:text-5xl font-semibold tracking-tight text-white tabular-nums drop-shadow-xs">
+            <p className="mt-4 font-mono text-3xl md:text-5xl font-medium tracking-tight text-white tabular-nums">
               {formatIDR(totalBalance)}
-            </p>
-            <p className="mt-1 text-xs text-white/75">
-              Klik pada kantong atau bagian diagram di bawah untuk menyorot
-              detail & mengangkat item ke atas.
             </p>
           </div>
 
-          <div className="mt-6 pt-5 border-t border-white/15 grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="rounded-2xl bg-white/12 backdrop-blur-xs p-3.5 ring-1 ring-white/15">
-              <div className="flex items-center gap-1.5 text-xs text-white/80">
+          <div className="mt-6 pt-5 border-t border-white/12 grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="rounded-xl bg-white/[0.08] p-3.5 border border-white/10">
+              <div className="flex items-center gap-1.5 text-xs text-white/75">
                 <ArrowDownLeft
-                  size={15}
-                  weight="bold"
-                  className="text-[#7AF0CB]"
+                  size={14}
+                  weight="regular"
+                  className="text-[#9CE7CB]"
                 />
-                <span>Pemasukan Bulan Ini</span>
+                <span>Pemasukan</span>
               </div>
-              <p className="mt-1.5 font-mono text-base font-semibold text-[#7AF0CB] tabular-nums">
+              <p className="mt-1.5 font-mono text-base font-medium text-[#9CE7CB] tabular-nums">
                 +{formatIDR(analytics.monthIncome)}
               </p>
             </div>
 
-            <div className="rounded-2xl bg-white/12 backdrop-blur-xs p-3.5 ring-1 ring-white/15">
-              <div className="flex items-center gap-1.5 text-xs text-white/80">
+            <div className="rounded-xl bg-white/[0.08] p-3.5 border border-white/10">
+              <div className="flex items-center gap-1.5 text-xs text-white/75">
                 <ArrowUpRight
-                  size={15}
-                  weight="bold"
-                  className="text-[#FFB4AE]"
+                  size={14}
+                  weight="regular"
+                  className="text-[#FFB8B1]"
                 />
-                <span>Pengeluaran Bulan Ini</span>
+                <span>Pengeluaran</span>
               </div>
-              <p className="mt-1.5 font-mono text-base font-semibold text-[#FFB4AE] tabular-nums">
+              <p className="mt-1.5 font-mono text-base font-medium text-[#FFB8B1] tabular-nums">
                 -{formatIDR(analytics.monthExpense)}
               </p>
             </div>
 
-            <div className="rounded-2xl bg-white/12 backdrop-blur-xs p-3.5 ring-1 ring-white/15">
-              <div className="flex items-center justify-between text-xs text-white/80">
-                <span>Rasio Tabungan</span>
-                <span className="font-mono font-semibold text-[#7AF0CB] tabular-nums">
+            <div className="rounded-xl bg-white/[0.08] p-3.5 border border-white/10">
+              <div className="flex items-center justify-between text-xs text-white/75">
+                <span>Rasio tabungan</span>
+                <span className="font-mono text-[#9CE7CB] tabular-nums">
                   {analytics.savingsRate}%
                 </span>
               </div>
-              <p className="mt-1.5 font-mono text-base font-semibold text-white tabular-nums">
+              <p className="mt-1.5 font-mono text-base font-medium text-white tabular-nums">
                 {formatIDR(analytics.monthNet)}
               </p>
             </div>
           </div>
         </BezelCard>
 
-        {/* Col 5: Interactive Multi-Kantong / Dompet List (Click to elevate & blur rest!) */}
+        {/* Col 5: Multi-Kantong List */}
         <BezelCard
           className="lg:col-span-5"
           innerClassName="flex flex-col justify-between"
         >
           <div>
-            <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center justify-between mb-4">
               <div>
-                <h2 className="text-base font-semibold tracking-tight text-[#101A17]">
-                  Kantong & Dompet
+                <h2 className="text-base font-medium tracking-tight text-[#141916]">
+                  Kantong & dompet
                 </h2>
-                <p className="text-xs text-[#52635D]">
-                  Klik salah satu kantong untuk fokus ke atas
+                <p className="text-xs text-[#768079]">
+                  Proporsi saldo per kantong aktif
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -256,32 +271,32 @@ export function DashboardClient({
                   <button
                     type="button"
                     onClick={() => setFocusedWalletId(null)}
-                    className="inline-flex items-center gap-1 rounded-full bg-[#E2F4EE] text-[#0D6E52] px-2.5 py-1 text-[11px] font-semibold cursor-pointer"
+                    className="inline-flex items-center gap-1 rounded-md bg-[#F6F7F4] text-[#5A655E] hover:text-[#141916] px-2 py-1 text-xs font-medium cursor-pointer"
                   >
-                    <ArrowCounterClockwise size={11} weight="bold" />
+                    <ArrowCounterClockwise size={11} weight="regular" />
                     <span>Reset</span>
                   </button>
                 )}
                 <Link
                   href="/wallets"
-                  className="text-xs font-semibold text-[#0D6E52] hover:underline flex items-center gap-1"
+                  className="text-xs font-medium text-[#0D6E52] hover:underline flex items-center gap-1"
                 >
                   <span>Kelola</span>
-                  <ArrowRight size={13} weight="bold" />
+                  <ArrowRight size={13} weight="regular" />
                 </Link>
               </div>
             </div>
 
             {session.wallets.length === 0 ? (
-              <p className="text-xs text-[#52635D] py-6 text-center">
+              <p className="text-xs text-[#5A655E] py-6 text-center">
                 Belum ada kantong. Tambahkan kantong pertama Anda.
               </p>
             ) : (
               <LayoutGroup id="dashboard-wallets-stack">
-                <div className="space-y-2">
+                <div className="space-y-1.5">
                   {orderedWallets.map((w) => {
                     const isSelected = focusedWalletId === w.id;
-                    const isBlurred = focusedWalletId !== null && !isSelected;
+                    const isDimmed = focusedWalletId !== null && !isSelected;
                     const pct =
                       totalBalance > 0
                         ? Math.max(
@@ -301,50 +316,34 @@ export function DashboardClient({
                           )
                         }
                         transition={{
-                          layout: {
-                            type: "spring",
-                            stiffness: 380,
-                            damping: 28,
-                          },
+                          layout: { duration: 0.24, ease: EASE_OUT },
                         }}
-                        className={`w-full rounded-2xl px-3.5 py-2.5 text-left flex items-center justify-between gap-3 transition-all duration-300 cursor-pointer ${
+                        className={`w-full rounded-xl px-3 py-2.5 text-left flex items-center justify-between gap-3 transition-colors duration-150 cursor-pointer ${
                           isSelected
-                            ? "bg-teal-animated text-white shadow-[0_12px_26px_-6px_rgba(13,110,82,0.45)] -translate-y-1 scale-[1.03] ring-2 ring-[#139A7E]"
-                            : isBlurred
-                            ? "bg-[#F3F7F5] text-[#52635D] opacity-35 blur-[1.6px] scale-[0.97] hover:opacity-75 hover:blur-[0.4px]"
-                            : "bg-[#F3F7F5] hover:bg-[#E2F4EE]/70 text-[#101A17] ring-1 ring-[#0D6E52]/[0.07]"
+                            ? "bg-[#E6F4EF] text-[#141916] border border-[#0D6E52]/25"
+                            : isDimmed
+                            ? "bg-[#F6F7F4]/70 text-[#768079] opacity-60 hover:opacity-100 border border-transparent"
+                            : "bg-[#F6F7F4] hover:bg-[#EFEFE9] text-[#141916] border border-transparent"
                         }`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <span
-                            style={{
-                              backgroundColor: isSelected
-                                ? "rgba(255,255,255,0.2)"
-                                : `${w.color}18`,
-                              color: isSelected ? "#FFFFFF" : w.color,
-                            }}
-                            className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
-                          >
+                          <span className="w-8 h-8 rounded-lg bg-white border border-[#141916]/[0.06] text-[#5A655E] flex items-center justify-center shrink-0">
                             <CategoryIcon
                               name={w.icon}
-                              size={17}
-                              weight="duotone"
+                              size={16}
+                              weight="regular"
                             />
                           </span>
                           <div className="min-w-0">
-                            <p className="text-xs font-semibold truncate">
+                            <p className="text-xs font-medium truncate">
                               {w.name}
                             </p>
-                            <p
-                              className={`text-[11px] capitalize ${
-                                isSelected ? "text-white/80" : "text-[#52635D]"
-                              }`}
-                            >
-                              {w.type} · {pct}% porsi saldo
+                            <p className="text-[11px] capitalize text-[#768079]">
+                              {w.type} · {pct}% saldo
                             </p>
                           </div>
                         </div>
-                        <span className="font-mono text-xs font-semibold tabular-nums shrink-0">
+                        <span className="font-mono text-xs font-medium tabular-nums shrink-0 text-[#141916]">
                           {formatIDR(w.balance)}
                         </span>
                       </motion.button>
@@ -355,42 +354,42 @@ export function DashboardClient({
             )}
           </div>
 
-          <div className="mt-4 pt-3 border-t border-[#0D6E52]/[0.09] flex items-center justify-between">
+          <div className="mt-4 pt-3 border-t border-[#141916]/[0.08] flex items-center justify-between">
             <Link
               href="/wallets"
-              className="text-xs font-medium text-[#52635D] hover:text-[#101A17] flex items-center gap-1.5"
+              className="text-xs text-[#5A655E] hover:text-[#141916] flex items-center gap-1.5 transition-colors"
             >
-              <WalletIcon size={15} weight="duotone" className="text-[#0D6E52]" />
-              <span>Tambah atau bagi kantong baru</span>
+              <WalletIcon size={15} weight="regular" />
+              <span>Tambah atau atur kantong</span>
             </Link>
             <Link
               href="/wallets"
-              className="rounded-full bg-teal-pill-animated text-white px-3 py-1 text-xs font-semibold shadow-2xs"
+              className="rounded-lg bg-[#0D6E52] hover:bg-[#095740] text-white px-3 py-1.5 text-xs font-medium transition-colors"
             >
-              + Kantong
+              Tambah
             </Link>
           </div>
         </BezelCard>
       </div>
 
-      {/* Asymmetric Bento Row 2: Dataviz Cashflow 6 Bulan (7 cols) + Category Donut Breakdown (5 cols) */}
+      {/* Row 2: Main Cashflow Chart (7 cols) + Category Breakdown (5 cols) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <BezelCard className="lg:col-span-7">
-          <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center justify-between mb-4">
             <div>
-              <h2 className="text-base font-semibold tracking-tight text-[#101A17]">
-                Tren Arus Kas 6 Bulan Terakhir
+              <h2 className="text-base font-medium tracking-tight text-[#141916]">
+                Arus kas 6 bulan terakhir
               </h2>
-              <p className="text-xs text-[#52635D]">
-                Klik batang bulan untuk mengangkat sorotan & memblur bulan lain
+              <p className="text-xs text-[#768079]">
+                Perbandingan pemasukan dan pengeluaran bulanan
               </p>
             </div>
             <Link
               href="/analytics"
-              className="text-xs font-semibold text-[#0D6E52] hover:underline flex items-center gap-1"
+              className="text-xs font-medium text-[#0D6E52] hover:underline flex items-center gap-1"
             >
-              <span>Detail Dataviz</span>
-              <ArrowRight size={13} weight="bold" />
+              <span>Detail analisis</span>
+              <ArrowRight size={13} weight="regular" />
             </Link>
           </div>
 
@@ -398,20 +397,20 @@ export function DashboardClient({
         </BezelCard>
 
         <BezelCard className="lg:col-span-5">
-          <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center justify-between mb-4">
             <div>
-              <h2 className="text-base font-semibold tracking-tight text-[#101A17]">
-                Distribusi Kategori Bulan Ini
+              <h2 className="text-base font-medium tracking-tight text-[#141916]">
+                Distribusi kategori
               </h2>
-              <p className="text-xs text-[#52635D]">
-                Klik kategori (misal Belanja Rumah) untuk naik ke atas
+              <p className="text-xs text-[#768079]">
+                Pengeluaran bulan {formatMonthLabel(currentMonth)}
               </p>
             </div>
             <Link
               href="/analytics"
-              className="text-xs font-semibold text-[#0D6E52] hover:underline"
+              className="text-xs font-medium text-[#0D6E52] hover:underline"
             >
-              Lihat Semua
+              Lihat semua
             </Link>
           </div>
 
@@ -422,85 +421,78 @@ export function DashboardClient({
         </BezelCard>
       </div>
 
-      {/* Asymmetric Bento Row 3: Recent Transactions (7 cols) + Monthly Budget & Split Bill Snapshot (5 cols) */}
+      {/* Row 3: Recent Transactions (7 cols) + Budgets & Split Bill (5 cols) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Col 7: Recent Transactions */}
         <BezelCard className="lg:col-span-7">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h2 className="text-base font-semibold tracking-tight text-[#101A17]">
-                Transaksi Terbaru
+              <h2 className="text-base font-medium tracking-tight text-[#141916]">
+                Transaksi terbaru
               </h2>
-              <p className="text-xs text-[#52635D]">
-                Catatan aktivitas terbaru di {session.activeSpace.name}
+              <p className="text-xs text-[#768079]">
+                Aktivitas mutasi di {session.activeSpace.name}
               </p>
             </div>
             <Link
               href="/transactions"
-              className="text-xs font-semibold text-[#0D6E52] hover:underline flex items-center gap-1"
+              className="text-xs font-medium text-[#0D6E52] hover:underline flex items-center gap-1"
             >
-              <span>Semua Transaksi</span>
-              <ArrowRight size={13} weight="bold" />
+              <span>Semua transaksi</span>
+              <ArrowRight size={13} weight="regular" />
             </Link>
           </div>
 
           {recentTransactions.length === 0 ? (
             <EmptyState
               icon="Receipt"
-              title="Belum Ada Transaksi"
-              description="Gunakan kalkulator nominal built-in untuk mencatat pengeluaran atau pemasukan pertama."
+              title="Belum ada transaksi"
+              description="Gunakan kalkulator bawaan untuk mencatat pengeluaran atau pemasukan pertama."
               action={
                 <button
                   type="button"
                   onClick={() => openQuickTransaction("expense")}
-                  className="rounded-full bg-teal-pill-animated text-white px-4 py-2 text-xs font-semibold cursor-pointer"
+                  className="rounded-lg bg-[#0D6E52] hover:bg-[#095740] text-white px-4 py-2 text-xs font-medium transition-colors cursor-pointer"
                 >
-                  + Catat Transaksi Pertama
+                  Catat transaksi pertama
                 </button>
               }
             />
           ) : (
-            <div className="divide-y divide-[#0D6E52]/[0.08]">
+            <div className="divide-y divide-[#141916]/[0.07]">
               {recentTransactions.map((tx) => (
                 <div
                   key={tx.id}
                   className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <span
-                      style={{
-                        backgroundColor: `${tx.category_color ?? "#0D6E52"}18`,
-                        color: tx.category_color ?? "#0D6E52",
-                      }}
-                      className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-                    >
+                    <span className="w-9 h-9 rounded-lg bg-[#F6F7F4] border border-[#141916]/[0.06] text-[#5A655E] flex items-center justify-center shrink-0">
                       <CategoryIcon
                         name={tx.category_icon}
-                        size={18}
-                        weight="duotone"
+                        size={16}
+                        weight="regular"
                       />
                     </span>
                     <div className="min-w-0">
-                      <p className="text-xs font-semibold text-[#101A17] truncate">
+                      <p className="text-xs font-medium text-[#141916] truncate">
                         {tx.note || tx.category_name}
                       </p>
-                      <p className="text-[11px] text-[#52635D] truncate">
+                      <p className="text-[11px] text-[#768079] truncate">
                         {tx.category_name} · {tx.wallet_name}
                         {tx.destination_wallet_name
                           ? ` → ${tx.destination_wallet_name}`
                           : ""}{" "}
-                        · {formatDateID(tx.occurred_at)} · oleh {tx.creator_name}
+                        · {formatDateID(tx.occurred_at)} · {tx.creator_name}
                       </p>
                     </div>
                   </div>
 
                   <span
-                    className={`font-mono text-xs font-semibold tabular-nums shrink-0 ${
+                    className={`font-mono text-xs font-medium tabular-nums shrink-0 ${
                       tx.type === "income"
                         ? "text-[#0D6E52]"
                         : tx.type === "expense"
                         ? "text-[#C83E37]"
-                        : "text-[#2B5B84]"
+                        : "text-[#5A655E]"
                     }`}
                   >
                     {tx.type === "income"
@@ -515,71 +507,69 @@ export function DashboardClient({
           )}
         </BezelCard>
 
-        {/* Col 5: Monthly Budgets (Interactive Focus) + Active Split Bills */}
+        {/* Col 5: Budgets + Split Bill */}
         <div className="lg:col-span-5 space-y-5">
-          {/* Monthly Budget Snapshot */}
           <BezelCard>
-            <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
                 <ChartPieSlice
-                  size={18}
-                  weight="duotone"
-                  className="text-[#0D6E52]"
+                  size={16}
+                  weight="regular"
+                  className="text-[#5A655E]"
                 />
-                <h2 className="text-base font-semibold tracking-tight text-[#101A17]">
-                  Anggaran Bulanan
+                <h2 className="text-base font-medium tracking-tight text-[#141916]">
+                  Anggaran bulanan
                 </h2>
               </div>
               <Link
                 href="/budgets"
-                className="text-xs font-semibold text-[#0D6E52] hover:underline"
+                className="text-xs font-medium text-[#0D6E52] hover:underline"
               >
-                Atur Anggaran
+                Atur anggaran
               </Link>
             </div>
 
             {budgets.length === 0 ? (
-              <p className="text-xs text-[#52635D] py-3">
+              <p className="text-xs text-[#5A655E] py-3">
                 Belum ada batas anggaran bulan ini.{" "}
                 <Link
                   href="/budgets"
-                  className="text-[#0D6E52] font-semibold underline"
+                  className="text-[#0D6E52] font-medium underline"
                 >
                   Buat anggaran sekarang
                 </Link>
-                .
               </p>
             ) : (
               <div className="space-y-3">
-                <div className="rounded-xl bg-teal-soft-animated p-3 ring-1 ring-[#0D6E52]/15 flex items-center justify-between">
+                <div className="rounded-xl bg-[#F6F7F4] p-3.5 border border-[#141916]/[0.06] flex items-center justify-between">
                   <div>
-                    <p className="text-[11px] text-[#52635D]">
-                      Batas Aman Harian ({daysLeft} hari tersisa)
+                    <p className="text-[11px] text-[#768079]">
+                      Batas aman harian ({daysLeft} hari tersisa)
                     </p>
-                    <p className="font-mono text-sm font-semibold text-[#0D6E52] tabular-nums mt-0.5">
+                    <p className="font-mono text-sm font-medium text-[#0D6E52] tabular-nums mt-0.5">
                       {formatIDR(safeDailySpend)} / hari
                     </p>
                   </div>
                   <div className="text-right">
-                    <p className="text-[11px] text-[#52635D]">Sisa Anggaran</p>
-                    <p className="font-mono text-xs font-semibold text-[#101A17] tabular-nums mt-0.5">
+                    <p className="text-[11px] text-[#768079]">Sisa anggaran</p>
+                    <p className="font-mono text-xs font-medium text-[#141916] tabular-nums mt-0.5">
                       {formatIDR(remainingBudget)}
                     </p>
                   </div>
                 </div>
 
                 <LayoutGroup id="dashboard-budget-bars">
-                  <div className="space-y-2">
+                  <div className="space-y-1.5">
                     {orderedBudgets.map((b) => {
                       const isSelected = focusedBudgetId === b.id;
-                      const isBlurred =
+                      const isDimmed =
                         focusedBudgetId !== null && !isSelected;
                       const barColor =
                         b.status === "over"
                           ? "bg-[#C83E37]"
                           : b.status === "warning"
                           ? "bg-[#C4781A]"
-                          : "bg-teal-pill-animated";
+                          : "bg-[#0D6E52]";
 
                       return (
                         <motion.button
@@ -592,42 +582,28 @@ export function DashboardClient({
                             )
                           }
                           transition={{
-                            layout: {
-                              type: "spring",
-                              stiffness: 360,
-                              damping: 28,
-                            },
+                            layout: { duration: 0.24, ease: EASE_OUT },
                           }}
-                          className={`w-full rounded-xl p-2.5 text-left space-y-1.5 transition-all duration-300 cursor-pointer ${
+                          className={`w-full rounded-xl p-2.5 text-left space-y-1.5 transition-colors duration-150 cursor-pointer ${
                             isSelected
-                              ? "bg-teal-animated text-white shadow-md -translate-y-0.5 scale-[1.02]"
-                              : isBlurred
-                              ? "bg-[#F3F7F5] opacity-35 blur-[1.4px] scale-[0.98]"
-                              : "bg-[#F3F7F5] hover:bg-[#E2F4EE]/60"
+                              ? "bg-[#E6F4EF] border border-[#0D6E52]/25"
+                              : isDimmed
+                              ? "bg-[#F6F7F4]/70 opacity-60 hover:opacity-100 border border-transparent"
+                              : "bg-[#F6F7F4] hover:bg-[#EFEFE9] border border-transparent"
                           }`}
                         >
                           <div className="flex items-center justify-between text-xs">
-                            <span className="font-semibold">
+                            <span className="font-medium text-[#141916]">
                               {b.category_name}
                             </span>
-                            <span
-                              className={`font-mono text-[11px] tabular-nums ${
-                                isSelected ? "text-white/90" : "text-[#52635D]"
-                              }`}
-                            >
+                            <span className="font-mono text-[11px] tabular-nums text-[#5A655E]">
                               {formatIDR(b.spent)} / {formatIDR(b.amount_limit)}{" "}
                               ({b.percentage}%)
                             </span>
                           </div>
-                          <div
-                            className={`h-2 w-full rounded-full overflow-hidden ${
-                              isSelected ? "bg-white/20" : "bg-[#E2ECE8]"
-                            }`}
-                          >
+                          <div className="h-1.5 w-full rounded-full overflow-hidden bg-[#E5E8E2]">
                             <div
-                              className={`h-full rounded-full ${
-                                isSelected ? "bg-[#7AF0CB]" : barColor
-                              } transition-all`}
+                              className={`h-full rounded-full ${barColor}`}
                               style={{
                                 width: `${Math.min(100, b.percentage)}%`,
                               }}
@@ -642,36 +618,35 @@ export function DashboardClient({
             )}
           </BezelCard>
 
-          {/* Split Bill Snapshot */}
           <BezelCard variant="teal-tinted">
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
-                <Receipt size={18} weight="duotone" className="text-[#0D6E52]" />
-                <h2 className="text-base font-semibold tracking-tight text-[#101A17]">
-                  Split Bill & Patungan
+                <Receipt size={16} weight="regular" className="text-[#5A655E]" />
+                <h2 className="text-base font-medium tracking-tight text-[#141916]">
+                  Patungan tagihan
                 </h2>
               </div>
               <Link
                 href="/split-bill"
-                className="text-xs font-semibold text-[#0D6E52] hover:underline flex items-center gap-1"
+                className="text-xs font-medium text-[#0D6E52] hover:underline flex items-center gap-1"
               >
-                <Plus size={12} weight="bold" />
-                <span>Buat Patungan</span>
+                <Plus size={12} weight="regular" />
+                <span>Buat patungan</span>
               </Link>
             </div>
 
-            <div className="rounded-xl bg-white/85 backdrop-blur-xs p-3.5 ring-1 ring-[#0D6E52]/12 flex items-center justify-between">
+            <div className="rounded-xl bg-white p-3.5 border border-[#141916]/[0.08] flex items-center justify-between">
               <div>
-                <p className="text-[11px] text-[#52635D]">
-                  Belum Terkumpul ({openSplitBills.length} tagihan aktif)
+                <p className="text-[11px] text-[#768079]">
+                  Belum terkumpul ({openSplitBills.length} tagihan aktif)
                 </p>
-                <p className="font-mono text-base font-semibold text-[#C4781A] tabular-nums mt-0.5">
+                <p className="font-mono text-base font-medium text-[#C4781A] tabular-nums mt-0.5">
                   {formatIDR(totalOutstandingSplit)}
                 </p>
               </div>
               <Link
                 href="/split-bill"
-                className="rounded-full bg-teal-pill-animated text-white px-3.5 py-1.5 text-xs font-semibold shadow-2xs"
+                className="rounded-lg bg-[#0D6E52] hover:bg-[#095740] text-white px-3.5 py-1.5 text-xs font-medium transition-colors"
               >
                 Kelola
               </Link>
@@ -684,16 +659,18 @@ export function DashboardClient({
       <ModalSheet
         open={txModalOpen}
         onClose={() => setTxModalOpen(false)}
-        title={`Catat Transaksi · ${session.activeSpace.name}`}
+        title={`Catat transaksi · ${session.activeSpace.name}`}
         subtitle="Gunakan keypad kalkulator untuk menghitung total belanja secara langsung."
       >
-        <TransactionForm
-          spaceId={session.activeSpace.id}
-          wallets={session.wallets}
-          categories={session.categories}
-          defaultType={txDefaultType}
-          onSuccess={() => setTxModalOpen(false)}
-        />
+        {txModalOpen && (
+          <TransactionForm
+            spaceId={session.activeSpace.id}
+            wallets={session.wallets}
+            categories={session.categories}
+            defaultType={txDefaultType}
+            onSuccess={() => setTxModalOpen(false)}
+          />
+        )}
       </ModalSheet>
     </div>
   );

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
   Calculator,
@@ -11,11 +12,31 @@ import {
 } from "@phosphor-icons/react";
 import { BezelCard } from "@/components/ui/bezel-card";
 import { CategoryIcon } from "@/components/ui/category-icon";
-import { EmptyState, ErrorBanner } from "@/components/ui/empty-state";
+import {
+  EmptyState,
+  ErrorBanner,
+  SkeletonBlock,
+} from "@/components/ui/empty-state";
 import { ModalSheet } from "@/components/ui/modal-sheet";
-import { TransactionForm } from "@/components/transactions/transaction-form";
-import { ReportDownloadModal } from "@/components/reports/report-download-modal";
 import { deleteTransactionAction } from "@/actions/transactions";
+
+const TransactionForm = dynamic(
+  () =>
+    import("@/components/transactions/transaction-form").then(
+      (mod) => mod.TransactionForm
+    ),
+  {
+    loading: () => <SkeletonBlock className="h-[360px] w-full" />,
+  }
+);
+
+const ReportDownloadModal = dynamic(
+  () =>
+    import("@/components/reports/report-download-modal").then(
+      (mod) => mod.ReportDownloadModal
+    ),
+  { ssr: false }
+);
 import {
   formatIDR,
   formatRelativeDateHeading,
@@ -155,7 +176,7 @@ export function TransactionsClient({
           <button
             type="button"
             onClick={() => setReportModalOpen(true)}
-            className="min-h-[44px] rounded-full bg-white hover:bg-[#EFEFE9] active:scale-[0.98] text-[#141916] px-4 py-2.5 text-xs font-semibold flex items-center gap-2 ring-1 ring-[#141916]/12 transition-all cursor-pointer"
+            className="min-h-[40px] rounded-lg bg-white hover:bg-[#EFEFE9] active:scale-[0.98] text-[#141916] px-4 py-2.5 text-xs font-semibold flex items-center gap-2 ring-1 ring-[#141916]/12 transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer"
           >
             <DownloadSimple
               size={16}
@@ -168,7 +189,7 @@ export function TransactionsClient({
           <button
             type="button"
             onClick={() => setAddModalOpen(true)}
-            className="min-h-[44px] rounded-full bg-[#0D6E52] hover:bg-[#095740] active:scale-[0.98] text-white px-5 py-2.5 text-xs font-semibold flex items-center gap-2 shadow-xs transition-all cursor-pointer"
+            className="min-h-[40px] rounded-lg bg-[#0D6E52] hover:bg-[#095740] active:scale-[0.98] text-white px-5 py-2.5 text-xs font-semibold flex items-center gap-2 shadow-xs transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer"
           >
             <Calculator size={16} weight="duotone" />
             <span>+ Catat Transaksi Baru</span>
@@ -330,7 +351,7 @@ export function TransactionsClient({
               <button
                 type="button"
                 onClick={() => setAddModalOpen(true)}
-                className="rounded-full bg-[#0D6E52] text-white px-4 py-2 text-xs font-semibold cursor-pointer"
+                className="rounded-lg bg-[#0D6E52] hover:bg-[#095740] text-white px-4 py-2 text-xs font-semibold cursor-pointer"
               >
                 + Catat Transaksi
               </button>
@@ -442,25 +463,29 @@ export function TransactionsClient({
         title={`Catat Transaksi · ${session.activeSpace.name}`}
         subtitle="Kalkulator nominal built-in aktif."
       >
-        <TransactionForm
-          spaceId={session.activeSpace.id}
-          wallets={session.wallets}
-          categories={session.categories}
-          onSuccess={() => setAddModalOpen(false)}
-        />
+        {addModalOpen && (
+          <TransactionForm
+            spaceId={session.activeSpace.id}
+            wallets={session.wallets}
+            categories={session.categories}
+            onSuccess={() => setAddModalOpen(false)}
+          />
+        )}
       </ModalSheet>
 
-      <ReportDownloadModal
-        open={reportModalOpen}
-        onClose={() => setReportModalOpen(false)}
-        accountName={session.user.full_name}
-        accountEmail={session.user.email}
-        spaceName={session.activeSpace.name}
-        spaceType={session.activeSpace.type}
-        transactions={initialTransactions}
-        wallets={session.wallets}
-        defaultMonth={monthFilter !== "all" ? monthFilter : currentMonth}
-      />
+      {reportModalOpen && (
+        <ReportDownloadModal
+          open={reportModalOpen}
+          onClose={() => setReportModalOpen(false)}
+          accountName={session.user.full_name}
+          accountEmail={session.user.email}
+          spaceName={session.activeSpace.name}
+          spaceType={session.activeSpace.type}
+          transactions={initialTransactions}
+          wallets={session.wallets}
+          defaultMonth={monthFilter !== "all" ? monthFilter : currentMonth}
+        />
+      )}
     </div>
   );
 }

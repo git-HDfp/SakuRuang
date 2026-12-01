@@ -140,7 +140,7 @@ export function TransactionForm({
         <button
           type="button"
           onClick={() => handleTypeSwitch("expense")}
-          className={`min-h-[40px] rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+          className={`min-h-[40px] rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer ${
             type === "expense"
               ? "bg-white text-[#141916] shadow-xs"
               : "text-[#5A655E] hover:text-[#141916]"
@@ -157,7 +157,7 @@ export function TransactionForm({
         <button
           type="button"
           onClick={() => handleTypeSwitch("income")}
-          className={`min-h-[40px] rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+          className={`min-h-[40px] rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer ${
             type === "income"
               ? "bg-white text-[#141916] shadow-xs"
               : "text-[#5A655E] hover:text-[#141916]"
@@ -174,7 +174,7 @@ export function TransactionForm({
         <button
           type="button"
           onClick={() => handleTypeSwitch("transfer")}
-          className={`min-h-[40px] rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+          className={`min-h-[40px] rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer ${
             type === "transfer"
               ? "bg-white text-[#141916] shadow-xs"
               : "text-[#5A655E] hover:text-[#141916]"
@@ -340,7 +340,7 @@ export function TransactionForm({
                   key={cat.id}
                   type="button"
                   onClick={() => setCategoryId(cat.id)}
-                  className={`min-h-[42px] rounded-xl px-2.5 py-2 text-left flex items-center gap-2 transition-all cursor-pointer ${
+                  className={`min-h-[42px] rounded-xl px-2.5 py-2 text-left flex items-center gap-2 transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer ${
                     selected
                       ? "bg-[#E6F4EF] text-[#0D6E52] ring-2 ring-[#0D6E52]"
                       : "bg-[#F6F7F4] hover:bg-[#EFEFE9] text-[#141916] ring-1 ring-[#141916]/[0.06]"
@@ -401,7 +401,7 @@ export function TransactionForm({
       <button
         type="submit"
         disabled={isPending || amount <= 0 || wallets.length === 0}
-        className="min-h-[46px] w-full rounded-full bg-[#0D6E52] hover:bg-[#095740] active:scale-[0.98] disabled:opacity-50 text-white px-5 py-2.5 text-sm font-medium flex items-center justify-center gap-2 transition-all cursor-pointer"
+        className="min-h-[44px] w-full rounded-lg bg-[#0D6E52] hover:bg-[#095740] active:scale-[0.98] disabled:opacity-50 text-white px-5 py-2.5 text-sm font-medium flex items-center justify-center gap-2 transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer"
       >
         <Check size={17} weight="bold" />
         <span>

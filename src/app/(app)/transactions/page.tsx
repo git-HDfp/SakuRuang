@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import {
   getAppSessionContext,
@@ -5,8 +6,9 @@ import {
 } from "@/lib/data/repository";
 import { getCurrentMonthKey } from "@/lib/format";
 import { TransactionsClient } from "./transactions-client";
+import TransactionsLoading from "./loading";
 
-export default async function TransactionsPage() {
+async function TransactionsContent() {
   const session = await getAppSessionContext();
   if (!session) {
     redirect("/login");
@@ -20,5 +22,13 @@ export default async function TransactionsPage() {
       initialTransactions={transactions}
       currentMonth={getCurrentMonthKey()}
     />
+  );
+}
+
+export default function TransactionsPage() {
+  return (
+    <Suspense fallback={<TransactionsLoading />}>
+      <TransactionsContent />
+    </Suspense>
   );
 }

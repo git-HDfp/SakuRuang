@@ -126,13 +126,13 @@ export function BudgetsClient({
                 router.push(`/budgets?month=${e.target.value}`);
               }
             }}
-            className="min-h-[42px] rounded-full bg-white px-4 py-2 text-xs font-mono font-medium text-[#141916] ring-1 ring-[#141916]/12 focus:outline-none focus:ring-2 focus:ring-[#0D6E52]"
+            className="min-h-[40px] rounded-lg bg-white px-4 py-2 text-xs font-mono font-medium text-[#141916] ring-1 ring-[#141916]/12 focus:outline-none focus:ring-2 focus:ring-[#0D6E52]"
           />
 
           <button
             type="button"
             onClick={openNewBudgetModal}
-            className="min-h-[42px] rounded-full bg-[#0D6E52] hover:bg-[#095740] active:scale-[0.98] text-white px-5 py-2 text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
+            className="min-h-[40px] rounded-lg bg-[#0D6E52] hover:bg-[#095740] active:scale-[0.98] text-white px-5 py-2 text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer"
           >
             <Plus size={15} weight="bold" />
             <span>Atur Anggaran Kategori</span>
@@ -186,7 +186,7 @@ export function BudgetsClient({
             </div>
             <div className="h-2.5 w-full rounded-full bg-[#EFEFE9] overflow-hidden">
               <div
-                className={`h-full rounded-full transition-all ${
+                className={`h-full rounded-full transition-[background-color,border-color,color,transform,opacity] duration-150 ${
                   overallPercentage >= 100
                     ? "bg-[#C83E37]"
                     : overallPercentage >= 75
@@ -210,7 +210,7 @@ export function BudgetsClient({
             <button
               type="button"
               onClick={openNewBudgetModal}
-              className="rounded-full bg-[#0D6E52] text-white px-5 py-2.5 text-xs font-semibold cursor-pointer"
+              className="rounded-lg bg-[#0D6E52] hover:bg-[#095740] text-white px-4 py-2 text-xs font-semibold cursor-pointer"
             >
               + Buat Anggaran Pertama
             </button>
@@ -317,7 +317,7 @@ export function BudgetsClient({
 
                   <div className="h-2.5 w-full rounded-full bg-[#EFEFE9] overflow-hidden">
                     <div
-                      className={`h-full rounded-full transition-all ${barColor}`}
+                      className={`h-full rounded-full transition-[background-color,border-color,color,transform,opacity] duration-150 ${barColor}`}
                       style={{ width: `${Math.min(100, b.percentage)}%` }}
                     />
                   </div>
@@ -388,7 +388,7 @@ export function BudgetsClient({
           <button
             type="submit"
             disabled={isPending || amountLimit <= 0}
-            className="min-h-[46px] w-full rounded-full bg-[#0D6E52] hover:bg-[#095740] disabled:opacity-50 text-white px-5 py-2.5 text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+            className="min-h-[44px] w-full rounded-lg bg-[#0D6E52] hover:bg-[#095740] disabled:opacity-50 text-white px-5 py-2.5 text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
           >
             <Check size={17} weight="bold" />
             <span>

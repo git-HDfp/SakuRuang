@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
   const loginUrl = new URL("/login", origin);
   loginUrl.searchParams.set(
     "error",
-    "Kode autentikasi Google tidak ditemukan. Silakan coba masuk kembali."
+    "Tautan verifikasi tidak valid atau sudah kedaluwarsa. Silakan masuk kembali."
   );
   return NextResponse.redirect(loginUrl);
 }

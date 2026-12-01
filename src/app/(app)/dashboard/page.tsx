@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import {
   getAppSessionContext,
@@ -8,8 +9,9 @@ import {
 } from "@/lib/data/repository";
 import { getCurrentMonthKey } from "@/lib/format";
 import { DashboardClient } from "./dashboard-client";
+import DashboardLoading from "./loading";
 
-export default async function DashboardPage() {
+async function DashboardContent() {
   const session = await getAppSessionContext();
   if (!session) {
     redirect("/login");
@@ -34,5 +36,13 @@ export default async function DashboardPage() {
       splitBills={splitBills}
       analytics={analytics}
     />
+  );
+}
+
+export default function DashboardPage() {
+  return (
+    <Suspense fallback={<DashboardLoading />}>
+      <DashboardContent />
+    </Suspense>
   );
 }

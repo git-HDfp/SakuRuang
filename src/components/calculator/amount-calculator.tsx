@@ -133,7 +133,7 @@ export function AmountCalculator({
               key={chip.label}
               type="button"
               onClick={() => handleQuickChip(chip.amount)}
-              className="rounded-lg bg-[#F6F7F4] hover:bg-[#E6F4EF] hover:text-[#0D6E52] px-2.5 py-1 text-xs font-mono font-medium text-[#5A655E] ring-1 ring-[#141916]/[0.06] active:scale-[0.97] transition-all cursor-pointer tabular-nums"
+              className="rounded-lg bg-[#F6F7F4] hover:bg-[#E6F4EF] hover:text-[#0D6E52] px-2.5 py-1 text-xs font-mono font-medium text-[#5A655E] ring-1 ring-[#141916]/[0.06] active:scale-[0.97] transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer tabular-nums"
             >
               {chip.label}
             </button>
@@ -146,21 +146,21 @@ export function AmountCalculator({
             <button
               type="button"
               onClick={() => handleKeyPress("C")}
-              className="min-h-[44px] rounded-xl bg-[#C83E37]/10 hover:bg-[#C83E37]/15 text-[#C83E37] font-mono text-sm font-semibold active:scale-[0.96] transition-all cursor-pointer"
+              className="min-h-[44px] rounded-xl bg-[#C83E37]/10 hover:bg-[#C83E37]/15 text-[#C83E37] font-mono text-sm font-semibold active:scale-[0.96] transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer"
             >
               C
             </button>
             <button
               type="button"
               onClick={() => handleKeyPress("/")}
-              className="min-h-[44px] rounded-xl bg-[#EFEFE9] hover:bg-[#E4E5DD] text-[#141916] font-mono text-base font-semibold active:scale-[0.96] transition-all cursor-pointer"
+              className="min-h-[44px] rounded-xl bg-[#EFEFE9] hover:bg-[#E4E5DD] text-[#141916] font-mono text-base font-semibold active:scale-[0.96] transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer"
             >
               ÷
             </button>
             <button
               type="button"
               onClick={() => handleKeyPress("*")}
-              className="min-h-[44px] rounded-xl bg-[#EFEFE9] hover:bg-[#E4E5DD] text-[#141916] font-mono text-base font-semibold active:scale-[0.96] transition-all cursor-pointer"
+              className="min-h-[44px] rounded-xl bg-[#EFEFE9] hover:bg-[#E4E5DD] text-[#141916] font-mono text-base font-semibold active:scale-[0.96] transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer"
             >
               ×
             </button>
@@ -168,7 +168,7 @@ export function AmountCalculator({
               type="button"
               onClick={() => handleKeyPress("BACK")}
               aria-label="Hapus digit terakhir"
-              className="min-h-[44px] rounded-xl bg-[#EFEFE9] hover:bg-[#E4E5DD] text-[#141916] flex items-center justify-center active:scale-[0.96] transition-all cursor-pointer"
+              className="min-h-[44px] rounded-xl bg-[#EFEFE9] hover:bg-[#E4E5DD] text-[#141916] flex items-center justify-center active:scale-[0.96] transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer"
             >
               <Backspace size={18} weight="regular" />
             </button>
@@ -178,7 +178,7 @@ export function AmountCalculator({
                 key={d}
                 type="button"
                 onClick={() => handleKeyPress(d)}
-                className="min-h-[44px] rounded-xl bg-[#F6F7F4] hover:bg-[#EFEFE9] text-[#141916] font-mono text-base font-semibold ring-1 ring-[#141916]/[0.06] active:scale-[0.96] transition-all cursor-pointer tabular-nums"
+                className="min-h-[44px] rounded-xl bg-[#F6F7F4] hover:bg-[#EFEFE9] text-[#141916] font-mono text-base font-semibold ring-1 ring-[#141916]/[0.06] active:scale-[0.96] transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer tabular-nums"
               >
                 {d}
               </button>
@@ -186,7 +186,7 @@ export function AmountCalculator({
             <button
               type="button"
               onClick={() => handleKeyPress("-")}
-              className="min-h-[44px] rounded-xl bg-[#EFEFE9] hover:bg-[#E4E5DD] text-[#141916] font-mono text-base font-semibold active:scale-[0.96] transition-all cursor-pointer"
+              className="min-h-[44px] rounded-xl bg-[#EFEFE9] hover:bg-[#E4E5DD] text-[#141916] font-mono text-base font-semibold active:scale-[0.96] transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer"
             >
               −
             </button>
@@ -196,7 +196,7 @@ export function AmountCalculator({
                 key={d}
                 type="button"
                 onClick={() => handleKeyPress(d)}
-                className="min-h-[44px] rounded-xl bg-[#F6F7F4] hover:bg-[#EFEFE9] text-[#141916] font-mono text-base font-semibold ring-1 ring-[#141916]/[0.06] active:scale-[0.96] transition-all cursor-pointer tabular-nums"
+                className="min-h-[44px] rounded-xl bg-[#F6F7F4] hover:bg-[#EFEFE9] text-[#141916] font-mono text-base font-semibold ring-1 ring-[#141916]/[0.06] active:scale-[0.96] transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer tabular-nums"
               >
                 {d}
               </button>
@@ -204,7 +204,7 @@ export function AmountCalculator({
             <button
               type="button"
               onClick={() => handleKeyPress("+")}
-              className="min-h-[44px] rounded-xl bg-[#EFEFE9] hover:bg-[#E4E5DD] text-[#141916] font-mono text-base font-semibold active:scale-[0.96] transition-all cursor-pointer"
+              className="min-h-[44px] rounded-xl bg-[#EFEFE9] hover:bg-[#E4E5DD] text-[#141916] font-mono text-base font-semibold active:scale-[0.96] transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer"
             >
               +
             </button>
@@ -214,7 +214,7 @@ export function AmountCalculator({
                 key={d}
                 type="button"
                 onClick={() => handleKeyPress(d)}
-                className="min-h-[44px] rounded-xl bg-[#F6F7F4] hover:bg-[#EFEFE9] text-[#141916] font-mono text-base font-semibold ring-1 ring-[#141916]/[0.06] active:scale-[0.96] transition-all cursor-pointer tabular-nums"
+                className="min-h-[44px] rounded-xl bg-[#F6F7F4] hover:bg-[#EFEFE9] text-[#141916] font-mono text-base font-semibold ring-1 ring-[#141916]/[0.06] active:scale-[0.96] transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer tabular-nums"
               >
                 {d}
               </button>
@@ -223,7 +223,7 @@ export function AmountCalculator({
               type="button"
               onClick={() => handleKeyPress("=")}
               aria-label="Hitung hasil"
-              className="row-span-2 min-h-[92px] rounded-xl bg-[#0D6E52] hover:bg-[#095740] text-white font-mono text-base font-semibold flex flex-col items-center justify-center gap-1 active:scale-[0.96] transition-all cursor-pointer"
+              className="row-span-2 min-h-[92px] rounded-xl bg-[#0D6E52] hover:bg-[#095740] text-white font-mono text-base font-semibold flex flex-col items-center justify-center gap-1 active:scale-[0.96] transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer"
             >
               {evaluated.hasOperator ? (
                 <>
@@ -241,14 +241,14 @@ export function AmountCalculator({
             <button
               type="button"
               onClick={() => handleKeyPress("0")}
-              className="col-span-2 min-h-[44px] rounded-xl bg-[#F6F7F4] hover:bg-[#EFEFE9] text-[#141916] font-mono text-base font-semibold ring-1 ring-[#141916]/[0.06] active:scale-[0.96] transition-all cursor-pointer tabular-nums"
+              className="col-span-2 min-h-[44px] rounded-xl bg-[#F6F7F4] hover:bg-[#EFEFE9] text-[#141916] font-mono text-base font-semibold ring-1 ring-[#141916]/[0.06] active:scale-[0.96] transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer tabular-nums"
             >
               0
             </button>
             <button
               type="button"
               onClick={() => handleKeyPress("000")}
-              className="min-h-[44px] rounded-xl bg-[#F6F7F4] hover:bg-[#EFEFE9] text-[#0D6E52] font-mono text-sm font-semibold ring-1 ring-[#141916]/[0.06] active:scale-[0.96] transition-all cursor-pointer tabular-nums"
+              className="min-h-[44px] rounded-xl bg-[#F6F7F4] hover:bg-[#EFEFE9] text-[#0D6E52] font-mono text-sm font-semibold ring-1 ring-[#141916]/[0.06] active:scale-[0.96] transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer tabular-nums"
             >
               .000
             </button>

@@ -218,7 +218,7 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
           <button
             type="button"
             onClick={openCreateModal}
-            className="min-h-[42px] rounded-full bg-[#0D6E52] hover:bg-[#095740] active:scale-[0.98] text-white px-5 py-2 text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
+            className="min-h-[40px] rounded-lg bg-[#0D6E52] hover:bg-[#095740] active:scale-[0.98] text-white px-5 py-2 text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer"
           >
             <Plus size={15} weight="bold" />
             <span>Tambah Kantong Baru</span>
@@ -259,7 +259,7 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
             <button
               type="button"
               onClick={openCreateModal}
-              className="rounded-full bg-[#0D6E52] text-white px-4 py-2 text-xs font-semibold cursor-pointer"
+              className="rounded-lg bg-[#0D6E52] hover:bg-[#095740] text-white px-4 py-2 text-xs font-semibold cursor-pointer"
             >
               + Buat Kantong Pertama
             </button>
@@ -352,7 +352,7 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
                         width: `${Math.min(100, shareRatio)}%`,
                         backgroundColor: w.color,
                       }}
-                      className="h-full rounded-full transition-all"
+                      className="h-full rounded-full transition-[background-color,border-color,color,transform,opacity] duration-150"
                     />
                   </div>
                 </div>
@@ -499,7 +499,7 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
           <button
             type="submit"
             disabled={isPending || !name.trim()}
-            className="min-h-[46px] w-full rounded-full bg-[#0D6E52] hover:bg-[#095740] disabled:opacity-50 text-white px-5 py-2.5 text-sm font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer"
+            className="min-h-[44px] w-full rounded-lg bg-[#0D6E52] hover:bg-[#095740] disabled:opacity-50 text-white px-5 py-2.5 text-sm font-semibold flex items-center justify-center gap-2 transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer"
           >
             <Check size={17} weight="bold" />
             <span>{isPending ? "Menyimpan..." : "Simpan Kantong"}</span>
@@ -571,7 +571,7 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
           <button
             type="submit"
             disabled={isPending || !name.trim()}
-            className="min-h-[46px] w-full rounded-full bg-[#0D6E52] text-white px-5 py-2.5 text-sm font-semibold cursor-pointer"
+            className="min-h-[44px] w-full rounded-lg bg-[#0D6E52] text-white px-5 py-2.5 text-sm font-semibold cursor-pointer"
           >
             {isPending ? "Menyimpan..." : "Simpan Perubahan"}
           </button>
@@ -680,7 +680,7 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
           <button
             type="submit"
             disabled={isPending || transferAmount <= 0}
-            className="min-h-[46px] w-full rounded-full bg-[#0D6E52] hover:bg-[#095740] disabled:opacity-50 text-white px-5 py-2.5 text-sm font-semibold cursor-pointer"
+            className="min-h-[44px] w-full rounded-lg bg-[#0D6E52] hover:bg-[#095740] disabled:opacity-50 text-white px-5 py-2.5 text-sm font-semibold cursor-pointer"
           >
             {isPending
               ? "Memproses..."

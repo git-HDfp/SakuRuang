@@ -284,7 +284,7 @@ export function SplitBillClient({
             setErrorMsg(null);
             setCreateOpen(true);
           }}
-          className="min-h-[44px] rounded-full bg-[#0D6E52] hover:bg-[#095740] active:scale-[0.98] text-white px-5 py-2.5 text-xs font-semibold flex items-center gap-2 shadow-xs transition-all cursor-pointer self-start sm:self-auto"
+          className="min-h-[40px] rounded-lg bg-[#0D6E52] hover:bg-[#095740] active:scale-[0.98] text-white px-5 py-2.5 text-xs font-semibold flex items-center gap-2 shadow-xs transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer self-start sm:self-auto"
         >
           <Plus size={15} weight="bold" />
           <span>Buat Split Bill Baru</span>
@@ -344,7 +344,7 @@ export function SplitBillClient({
             <button
               type="button"
               onClick={() => setCreateOpen(true)}
-              className="rounded-full bg-[#0D6E52] text-white px-5 py-2.5 text-xs font-semibold cursor-pointer"
+              className="rounded-lg bg-[#0D6E52] hover:bg-[#095740] text-white px-4 py-2 text-xs font-semibold cursor-pointer"
             >
               + Buat Split Bill Pertama
             </button>
@@ -455,7 +455,7 @@ export function SplitBillClient({
                         type="button"
                         disabled={isPending}
                         onClick={() => handleTogglePaid(p.id, p.is_paid)}
-                        className={`min-h-[36px] rounded-full px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer shrink-0 ${
+                        className={`min-h-[36px] rounded-full px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5 transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer shrink-0 ${
                           p.is_paid
                             ? "bg-[#0D6E52] text-white"
                             : "bg-white text-[#141916] ring-1 ring-[#141916]/15 hover:bg-[#EFEFE9]"
@@ -611,7 +611,7 @@ export function SplitBillClient({
                   key={m.id}
                   type="button"
                   onClick={() => handleMethodChange(m.id as SplitMethod)}
-                  className={`min-h-[38px] rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                  className={`min-h-[38px] rounded-xl text-xs font-semibold transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer ${
                     method === m.id
                       ? "bg-white text-[#0D6E52] shadow-2xs"
                       : "text-[#5A655E] hover:text-[#141916]"
@@ -773,7 +773,7 @@ export function SplitBillClient({
           <button
             type="submit"
             disabled={isPending || !title.trim() || grandTotal <= 0}
-            className="min-h-[46px] w-full rounded-full bg-[#0D6E52] hover:bg-[#095740] disabled:opacity-50 text-white px-5 py-2.5 text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+            className="min-h-[44px] w-full rounded-lg bg-[#0D6E52] hover:bg-[#095740] disabled:opacity-50 text-white px-5 py-2.5 text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
           >
             <Check size={17} weight="bold" />
             <span>

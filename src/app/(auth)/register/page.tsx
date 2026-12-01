@@ -6,10 +6,10 @@ export default async function RegisterPage({
   searchParams: Promise<{ next?: string }>;
 }) {
   const params = await searchParams;
-  const nextPath =
-    params.next && params.next.startsWith("/")
-      ? `/login?next=${encodeURIComponent(params.next)}`
-      : "/login";
+  const query = new URLSearchParams({ mode: "signup" });
+  if (params.next && params.next.startsWith("/")) {
+    query.set("next", params.next);
+  }
 
-  redirect(nextPath);
+  redirect(`/login?${query.toString()}`);
 }

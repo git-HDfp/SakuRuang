@@ -31,7 +31,12 @@ function getMonthEndDate(month: string): string {
   const [yearStr, monthStr] = month.split("-");
   const year = Number(yearStr);
   const monthNum = Number(monthStr);
-  if (!Number.isFinite(year) || !Number.isFinite(monthNum) || monthNum < 1 || monthNum > 12) {
+  if (
+    !Number.isFinite(year) ||
+    !Number.isFinite(monthNum) ||
+    monthNum < 1 ||
+    monthNum > 12
+  ) {
     return `${month}-28`;
   }
   const lastDay = new Date(year, monthNum, 0).getDate();
@@ -42,6 +47,14 @@ const getSupabase = cache(async () => createSupabaseServerClient());
 
 const getAuthUserId = cache(async (): Promise<string | null> => {
   if (!isSupabaseConfigured()) return null;
+
+  // Fast-path: hindari round-trip jaringan ke Supabase Auth jika tidak ada cookie sesi
+  const cookieStore = await cookies();
+  const hasAuthCookie = cookieStore
+    .getAll()
+    .some((c) => c.name.startsWith("sb-") && c.name.includes("auth-token"));
+  if (!hasAuthCookie) return null;
+
   const supabase = await getSupabase();
   const {
     data: { user },
@@ -60,11 +73,80 @@ export const getCurrentUserProfile = cache(
     const supabase = await getSupabase();
     const { data } = await supabase
       .from("profiles")
-      .select("*")
+      .select("id, full_name, email, avatar_color, created_at")
       .eq("id", userId)
       .single();
 
     return { profile: (data as Profile | null) ?? null, mode: "supabase" };
+  }
+);
+
+// Per-request cached lookups for a space so transactions/budgets/split-bills share results
+const getSpaceWalletsAll = cache(
+  async (spaceId: string): Promise<Wallet[]> => {
+    const supabase = await getSupabase();
+    const { data } = await supabase
+      .from("wallets")
+      .select(
+        "id, space_id, name, type, balance, color, icon, is_archived, created_by, created_at, updated_at"
+      )
+      .eq("space_id", spaceId)
+      .order("created_at", { ascending: true });
+
+    return ((data ?? []) as Wallet[]).map((w) => ({
+      ...w,
+      balance: Number(w.balance),
+    }));
+  }
+);
+
+const getSpaceCategoriesAll = cache(
+  async (spaceId: string): Promise<Category[]> => {
+    const supabase = await getSupabase();
+    const { data } = await supabase
+      .from("categories")
+      .select("id, space_id, name, type, icon, color, is_active, created_at")
+      .eq("space_id", spaceId)
+      .order("name", { ascending: true });
+
+    return (data ?? []) as Category[];
+  }
+);
+
+const getSpaceMembersCached = cache(
+  async (
+    spaceId: string
+  ): Promise<
+    Array<{
+      id: string;
+      space_id: string;
+      user_id: string;
+      role: "owner" | "member";
+      joined_at: string;
+      profile: Profile | null;
+    }>
+  > => {
+    const supabase = await getSupabase();
+    const { data } = await supabase
+      .from("space_members")
+      .select(
+        "id, space_id, user_id, role, joined_at, profiles(id, full_name, email, avatar_color, created_at)"
+      )
+      .eq("space_id", spaceId);
+
+    return (data ?? []).map((item) => {
+      const prof = Array.isArray(item.profiles)
+        ? item.profiles[0]
+        : item.profiles;
+      return {
+        id: item.id,
+        space_id: item.space_id,
+        user_id: item.user_id,
+        role: item.role as "owner" | "member",
+        joined_at: item.joined_at,
+        profile: (prof as Profile | null) ?? null,
+      };
+    });
   }
 );
 
@@ -109,7 +191,7 @@ export const getAppSessionContext = cache(
     const activeBase =
       baseSpaces.find((s) => s.id === preferredSpaceId) ?? baseSpaces[0];
 
-    const [countsRes, membersRes, walletsRes, categoriesRes] =
+    const [countsRes, rawMembers, allWallets, allCategories] =
       await Promise.all([
         supabase
           .from("space_members")
@@ -118,22 +200,9 @@ export const getAppSessionContext = cache(
             "space_id",
             baseSpaces.map((s) => s.id)
           ),
-        supabase
-          .from("space_members")
-          .select("id, space_id, user_id, role, joined_at, profiles(*)")
-          .eq("space_id", activeBase.id),
-        supabase
-          .from("wallets")
-          .select("*")
-          .eq("space_id", activeBase.id)
-          .eq("is_archived", false)
-          .order("created_at", { ascending: true }),
-        supabase
-          .from("categories")
-          .select("*")
-          .eq("space_id", activeBase.id)
-          .eq("is_active", true)
-          .order("name", { ascending: true }),
+        getSpaceMembersCached(activeBase.id),
+        getSpaceWalletsAll(activeBase.id),
+        getSpaceCategoriesAll(activeBase.id),
       ]);
 
     const memberCounts = new Map<string, number>();
@@ -147,32 +216,22 @@ export const getAppSessionContext = cache(
     }));
     const activeSpace = spaces.find((s) => s.id === activeBase.id) ?? spaces[0];
 
-    const members: SpaceMemberWithProfile[] = (membersRes.data ?? []).map(
-      (item) => {
-        const prof = Array.isArray(item.profiles)
-          ? item.profiles[0]
-          : item.profiles;
-        return {
-          id: item.id,
-          space_id: item.space_id,
-          user_id: item.user_id,
-          role: item.role,
-          joined_at: item.joined_at,
-          profile: (prof as Profile) ?? profile,
-        };
-      }
-    );
+    const members: SpaceMemberWithProfile[] = rawMembers.map((item) => ({
+      id: item.id,
+      space_id: item.space_id,
+      user_id: item.user_id,
+      role: item.role,
+      joined_at: item.joined_at,
+      profile: item.profile ?? profile,
+    }));
 
     return {
       user: profile,
       spaces,
       activeSpace,
       members,
-      wallets: ((walletsRes.data ?? []) as Wallet[]).map((w) => ({
-        ...w,
-        balance: Number(w.balance),
-      })),
-      categories: (categoriesRes.data ?? []) as Category[],
+      wallets: allWallets.filter((w) => !w.is_archived),
+      categories: allCategories.filter((c) => c.is_active),
       storageMode: "supabase",
     };
   }
@@ -194,7 +253,9 @@ async function fetchSpaceTransactions(
   const supabase = await getSupabase();
   let query = supabase
     .from("transactions")
-    .select("*")
+    .select(
+      "id, space_id, wallet_id, destination_wallet_id, category_id, type, amount, note, occurred_at, created_by, created_at"
+    )
     .eq("space_id", spaceId)
     .order("occurred_at", { ascending: false })
     .order("created_at", { ascending: false });
@@ -219,20 +280,21 @@ async function fetchSpaceTransactions(
     query = query.limit(filters.limit);
   }
 
-  const [{ data: txs }, { data: wallets }, { data: categories }, { data: profiles }] =
-    await Promise.all([
-      query,
-      supabase.from("wallets").select("id, name, color").eq("space_id", spaceId),
-      supabase
-        .from("categories")
-        .select("id, name, icon, color")
-        .eq("space_id", spaceId),
-      supabase.from("profiles").select("id, full_name"),
-    ]);
+  // Reuse per-request cached space wallets, categories, and member profiles!
+  const [{ data: txs }, wallets, categories, members] = await Promise.all([
+    query,
+    getSpaceWalletsAll(spaceId),
+    getSpaceCategoriesAll(spaceId),
+    getSpaceMembersCached(spaceId),
+  ]);
 
-  const walletMap = new Map((wallets ?? []).map((w) => [w.id, w]));
-  const catMap = new Map((categories ?? []).map((c) => [c.id, c]));
-  const profMap = new Map((profiles ?? []).map((p) => [p.id, p]));
+  const walletMap = new Map(wallets.map((w) => [w.id, w]));
+  const catMap = new Map(categories.map((c) => [c.id, c]));
+  const profMap = new Map(
+    members
+      .filter((m) => m.profile !== null)
+      .map((m) => [m.user_id, m.profile as Profile])
+  );
 
   let enriched: TransactionWithRelations[] = (txs ?? []).map((tx) => {
     const w = walletMap.get(tx.wallet_id);
@@ -293,298 +355,312 @@ export async function getSpaceTransactions(
   return fetchSpaceTransactions(spaceId, filters);
 }
 
-export async function getSpaceBudgetsWithProgress(
-  spaceId: string,
-  month: string = getCurrentMonthKey()
-): Promise<BudgetWithProgress[]> {
-  if (!isSupabaseConfigured()) return [];
+export const getSpaceBudgetsWithProgress = cache(
+  async (
+    spaceId: string,
+    month: string = getCurrentMonthKey()
+  ): Promise<BudgetWithProgress[]> => {
+    if (!isSupabaseConfigured()) return [];
 
-  const supabase = await getSupabase();
-  const [{ data: budgets }, { data: categories }, { data: txs }] =
-    await Promise.all([
+    const supabase = await getSupabase();
+    const [{ data: budgets }, categories, allTxs] = await Promise.all([
       supabase
         .from("budgets")
-        .select("*")
+        .select(
+          "id, space_id, category_id, month, amount_limit, created_by, created_at"
+        )
         .eq("space_id", spaceId)
         .eq("month", month),
-      supabase.from("categories").select("*").eq("space_id", spaceId),
-      supabase
-        .from("transactions")
-        .select("category_id, amount, type, occurred_at")
-        .eq("space_id", spaceId)
-        .eq("type", "expense")
-        .gte("occurred_at", `${month}-01`)
-        .lte("occurred_at", getMonthEndDate(month)),
+      getSpaceCategoriesAll(spaceId),
+      getAllSpaceTransactionsCached(spaceId),
     ]);
 
-  const catMap = new Map((categories ?? []).map((c) => [c.id, c]));
-  const spendByCat = new Map<string, number>();
+    const catMap = new Map(categories.map((c) => [c.id, c]));
+    const spendByCat = new Map<string, number>();
 
-  for (const tx of txs ?? []) {
-    if (!tx.category_id) continue;
-    spendByCat.set(
-      tx.category_id,
-      (spendByCat.get(tx.category_id) ?? 0) + Number(tx.amount)
-    );
+    for (const tx of allTxs) {
+      if (
+        tx.type !== "expense" ||
+        !tx.category_id ||
+        !tx.occurred_at.startsWith(month)
+      ) {
+        continue;
+      }
+      spendByCat.set(
+        tx.category_id,
+        (spendByCat.get(tx.category_id) ?? 0) + Number(tx.amount)
+      );
+    }
+
+    return (budgets ?? [])
+      .map((b) => {
+        const cat = catMap.get(b.category_id);
+        const limit = Number(b.amount_limit);
+        const spent = spendByCat.get(b.category_id) ?? 0;
+        const remaining = limit - spent;
+        const percentage = limit > 0 ? Math.round((spent / limit) * 100) : 0;
+        const status: "safe" | "warning" | "over" =
+          percentage >= 100 ? "over" : percentage >= 75 ? "warning" : "safe";
+
+        return {
+          ...b,
+          amount_limit: limit,
+          category_name: cat?.name ?? "Kategori",
+          category_icon: cat?.icon ?? "Tag",
+          category_color: cat?.color ?? "#0D6E52",
+          spent,
+          remaining,
+          percentage,
+          status,
+        };
+      })
+      .sort((a, b) => b.percentage - a.percentage);
   }
+);
 
-  return (budgets ?? [])
-    .map((b) => {
-      const cat = catMap.get(b.category_id);
-      const limit = Number(b.amount_limit);
-      const spent = spendByCat.get(b.category_id) ?? 0;
-      const remaining = limit - spent;
-      const percentage = limit > 0 ? Math.round((spent / limit) * 100) : 0;
-      const status: "safe" | "warning" | "over" =
-        percentage >= 100 ? "over" : percentage >= 75 ? "warning" : "safe";
+export const getSpaceSplitBills = cache(
+  async (spaceId: string): Promise<SplitBillWithParticipants[]> => {
+    if (!isSupabaseConfigured()) return [];
 
-      return {
-        ...b,
-        amount_limit: limit,
-        category_name: cat?.name ?? "Kategori",
-        category_icon: cat?.icon ?? "Tag",
-        category_color: cat?.color ?? "#0D6E52",
-        spent,
-        remaining,
-        percentage,
-        status,
-      };
-    })
-    .sort((a, b) => b.percentage - a.percentage);
-}
-
-export async function getSpaceSplitBills(
-  spaceId: string
-): Promise<SplitBillWithParticipants[]> {
-  if (!isSupabaseConfigured()) return [];
-
-  const supabase = await getSupabase();
-  const [{ data: bills }, { data: profiles }, { data: wallets }] =
-    await Promise.all([
+    const supabase = await getSupabase();
+    const [{ data: bills }, members, wallets] = await Promise.all([
       supabase
         .from("split_bills")
         .select("*, split_bill_participants(*)")
         .eq("space_id", spaceId)
         .order("occurred_at", { ascending: false }),
-      supabase.from("profiles").select("*"),
-      supabase.from("wallets").select("*").eq("space_id", spaceId),
+      getSpaceMembersCached(spaceId),
+      getSpaceWalletsAll(spaceId),
     ]);
 
-  const profMap = new Map((profiles ?? []).map((p) => [p.id, p]));
-  const walletMap = new Map((wallets ?? []).map((w) => [w.id, w]));
-
-  return (bills ?? []).map((bill) => {
-    const participants = (bill.split_bill_participants ?? []).map(
-      (p: Record<string, unknown>) => ({
-        id: String(p.id),
-        split_bill_id: String(p.split_bill_id),
-        user_id: p.user_id ? String(p.user_id) : null,
-        participant_name: String(p.participant_name),
-        share_amount: Number(p.share_amount),
-        share_percentage:
-          p.share_percentage !== null && p.share_percentage !== undefined
-            ? Number(p.share_percentage)
-            : null,
-        is_paid: Boolean(p.is_paid),
-        paid_at: p.paid_at ? String(p.paid_at) : null,
-      })
+    const profMap = new Map(
+      members
+        .filter((m) => m.profile !== null)
+        .map((m) => [m.user_id, m.profile as Profile])
     );
-    const totalAmount = Number(bill.total_amount);
-    const extraFee = Number(bill.extra_fee);
-    const grandTotal = totalAmount + extraFee;
-    const collected = participants
-      .filter((p: { is_paid: boolean }) => p.is_paid)
-      .reduce(
-        (acc: number, p: { share_amount: number }) => acc + p.share_amount,
-        0
+    const walletMap = new Map(wallets.map((w) => [w.id, w]));
+
+    return (bills ?? []).map((bill) => {
+      const participants = (bill.split_bill_participants ?? []).map(
+        (p: Record<string, unknown>) => ({
+          id: String(p.id),
+          split_bill_id: String(p.split_bill_id),
+          user_id: p.user_id ? String(p.user_id) : null,
+          participant_name: String(p.participant_name),
+          share_amount: Number(p.share_amount),
+          share_percentage:
+            p.share_percentage !== null && p.share_percentage !== undefined
+              ? Number(p.share_percentage)
+              : null,
+          is_paid: Boolean(p.is_paid),
+          paid_at: p.paid_at ? String(p.paid_at) : null,
+        })
       );
+      const totalAmount = Number(bill.total_amount);
+      const extraFee = Number(bill.extra_fee);
+      const grandTotal = totalAmount + extraFee;
+      const collected = participants
+        .filter((p: { is_paid: boolean }) => p.is_paid)
+        .reduce(
+          (acc: number, p: { share_amount: number }) => acc + p.share_amount,
+          0
+        );
 
-    return {
-      id: bill.id,
-      space_id: bill.space_id,
-      title: bill.title,
-      total_amount: totalAmount,
-      extra_fee: extraFee,
-      method: bill.method,
-      paid_by_user_id: bill.paid_by_user_id,
-      wallet_id: bill.wallet_id,
-      status: bill.status,
-      occurred_at: bill.occurred_at,
-      created_by: bill.created_by,
-      created_at: bill.created_at,
-      paid_by_name:
-        profMap.get(bill.paid_by_user_id)?.full_name ?? "Anggota",
-      wallet_name: bill.wallet_id
-        ? walletMap.get(bill.wallet_id)?.name ?? null
-        : null,
-      grand_total: grandTotal,
-      collected_amount: collected,
-      outstanding_amount: Math.max(0, grandTotal - collected),
-      participants,
-    };
-  });
-}
-
-export async function getSpaceAnalytics(
-  spaceId: string,
-  month: string = getCurrentMonthKey()
-): Promise<{
-  monthlyCashflow: MonthlyCashflowPoint[];
-  dailySpend: DailySpendPoint[];
-  categoryBreakdown: CategorySpendPoint[];
-  monthIncome: number;
-  monthExpense: number;
-  monthNet: number;
-  savingsRate: number;
-}> {
-  const allTxs = await getSpaceTransactions(spaceId);
-
-  const [selYear, selMonth] = month.split("-").map(Number);
-  const monthsList: string[] = [];
-  for (let i = 5; i >= 0; i--) {
-    const d = new Date(selYear, selMonth - 1 - i, 1);
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    monthsList.push(`${y}-${m}`);
-  }
-
-  const monthlyCashflow: MonthlyCashflowPoint[] = monthsList.map((mKey) => {
-    const inMonth = allTxs.filter((t) => t.occurred_at.startsWith(mKey));
-    const income = inMonth
-      .filter((t) => t.type === "income")
-      .reduce((acc, t) => acc + t.amount, 0);
-    const expense = inMonth
-      .filter((t) => t.type === "expense")
-      .reduce((acc, t) => acc + t.amount, 0);
-    return {
-      month: mKey,
-      label: formatShortMonthLabel(mKey),
-      income,
-      expense,
-      net: income - expense,
-    };
-  });
-
-  const monthTxs = allTxs.filter((t) => t.occurred_at.startsWith(month));
-  const monthIncome = monthTxs
-    .filter((t) => t.type === "income")
-    .reduce((acc, t) => acc + t.amount, 0);
-  const monthExpense = monthTxs
-    .filter((t) => t.type === "expense")
-    .reduce((acc, t) => acc + t.amount, 0);
-  const monthNet = monthIncome - monthExpense;
-  const savingsRate =
-    monthIncome > 0
-      ? Math.round(((monthIncome - monthExpense) / monthIncome) * 100)
-      : 0;
-
-  const catMap = new Map<
-    string,
-    {
-      category_id: string;
-      name: string;
-      color: string;
-      icon: string;
-      amount: number;
-      transaction_count: number;
-    }
-  >();
-
-  for (const tx of monthTxs) {
-    if (tx.type !== "expense") continue;
-    const cid = tx.category_id ?? "uncategorized";
-    const existing = catMap.get(cid);
-    if (existing) {
-      existing.amount += tx.amount;
-      existing.transaction_count += 1;
-    } else {
-      catMap.set(cid, {
-        category_id: cid,
-        name: tx.category_name ?? "Lainnya",
-        color: tx.category_color ?? "#0D6E52",
-        icon: tx.category_icon ?? "Tag",
-        amount: tx.amount,
-        transaction_count: 1,
-      });
-    }
-  }
-
-  const categoryBreakdown: CategorySpendPoint[] = Array.from(catMap.values())
-    .sort((a, b) => b.amount - a.amount)
-    .map((item) => ({
-      ...item,
-      percentage:
-        monthExpense > 0 ? Math.round((item.amount / monthExpense) * 100) : 0,
-    }));
-
-  const daysInMonth = new Date(selYear, selMonth, 0).getDate();
-  const dailySpend: DailySpendPoint[] = [];
-  for (let day = 1; day <= daysInMonth; day++) {
-    const dayStr = String(day).padStart(2, "0");
-    const dateKey = `${month}-${dayStr}`;
-    const dayTxs = monthTxs.filter((t) => t.occurred_at.slice(0, 10) === dateKey);
-    const expense = dayTxs
-      .filter((t) => t.type === "expense")
-      .reduce((acc, t) => acc + t.amount, 0);
-    const income = dayTxs
-      .filter((t) => t.type === "income")
-      .reduce((acc, t) => acc + t.amount, 0);
-    dailySpend.push({
-      date: dateKey,
-      dayLabel: String(day),
-      expense,
-      income,
+      return {
+        id: bill.id,
+        space_id: bill.space_id,
+        title: bill.title,
+        total_amount: totalAmount,
+        extra_fee: extraFee,
+        method: bill.method,
+        paid_by_user_id: bill.paid_by_user_id,
+        wallet_id: bill.wallet_id,
+        status: bill.status,
+        occurred_at: bill.occurred_at,
+        created_by: bill.created_by,
+        created_at: bill.created_at,
+        paid_by_name:
+          profMap.get(bill.paid_by_user_id)?.full_name ?? "Anggota",
+        wallet_name: bill.wallet_id
+          ? walletMap.get(bill.wallet_id)?.name ?? null
+          : null,
+        grand_total: grandTotal,
+        collected_amount: collected,
+        outstanding_amount: Math.max(0, grandTotal - collected),
+        participants,
+      };
     });
   }
+);
 
-  return {
-    monthlyCashflow,
-    dailySpend,
-    categoryBreakdown,
-    monthIncome,
-    monthExpense,
-    monthNet,
-    savingsRate,
-  };
-}
+export const getSpaceAnalytics = cache(
+  async (
+    spaceId: string,
+    month: string = getCurrentMonthKey()
+  ): Promise<{
+    monthlyCashflow: MonthlyCashflowPoint[];
+    dailySpend: DailySpendPoint[];
+    categoryBreakdown: CategorySpendPoint[];
+    monthIncome: number;
+    monthExpense: number;
+    monthNet: number;
+    savingsRate: number;
+  }> => {
+    const allTxs = await getAllSpaceTransactionsCached(spaceId);
 
-export async function getSpaceInvites(spaceId: string): Promise<SpaceInvite[]> {
-  if (!isSupabaseConfigured()) return [];
+    const [selYear, selMonth] = month.split("-").map(Number);
+    const monthsList: string[] = [];
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(selYear, selMonth - 1 - i, 1);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      monthsList.push(`${y}-${m}`);
+    }
 
-  const supabase = await getSupabase();
-  const { data } = await supabase
-    .from("space_invites")
-    .select("*")
-    .eq("space_id", spaceId)
-    .order("created_at", { ascending: false });
-  return (data ?? []) as SpaceInvite[];
-}
+    const monthlyCashflow: MonthlyCashflowPoint[] = monthsList.map((mKey) => {
+      const inMonth = allTxs.filter((t) => t.occurred_at.startsWith(mKey));
+      const income = inMonth
+        .filter((t) => t.type === "income")
+        .reduce((acc, t) => acc + t.amount, 0);
+      const expense = inMonth
+        .filter((t) => t.type === "expense")
+        .reduce((acc, t) => acc + t.amount, 0);
+      return {
+        month: mKey,
+        label: formatShortMonthLabel(mKey),
+        income,
+        expense,
+        net: income - expense,
+      };
+    });
 
-export async function getInvitePreviewByCode(
-  code: string
-): Promise<SpaceInvitePreview | null> {
-  if (!isSupabaseConfigured()) return null;
+    const monthTxs = allTxs.filter((t) => t.occurred_at.startsWith(month));
+    const monthIncome = monthTxs
+      .filter((t) => t.type === "income")
+      .reduce((acc, t) => acc + t.amount, 0);
+    const monthExpense = monthTxs
+      .filter((t) => t.type === "expense")
+      .reduce((acc, t) => acc + t.amount, 0);
+    const monthNet = monthIncome - monthExpense;
+    const savingsRate =
+      monthIncome > 0
+        ? Math.round(((monthIncome - monthExpense) / monthIncome) * 100)
+        : 0;
 
-  const cleanCode = code.trim().toUpperCase();
-  const supabase = await getSupabase();
-  const { data: invite } = await supabase
-    .from("space_invites")
-    .select("*, spaces(name), profiles(full_name)")
-    .eq("code", cleanCode)
-    .single();
+    const catMap = new Map<
+      string,
+      {
+        category_id: string;
+        name: string;
+        color: string;
+        icon: string;
+        amount: number;
+        transaction_count: number;
+      }
+    >();
 
-  if (!invite) return null;
-  const sp = Array.isArray(invite.spaces) ? invite.spaces[0] : invite.spaces;
-  const pr = Array.isArray(invite.profiles)
-    ? invite.profiles[0]
-    : invite.profiles;
+    for (const tx of monthTxs) {
+      if (tx.type !== "expense") continue;
+      const cid = tx.category_id ?? "uncategorized";
+      const existing = catMap.get(cid);
+      if (existing) {
+        existing.amount += tx.amount;
+        existing.transaction_count += 1;
+      } else {
+        catMap.set(cid, {
+          category_id: cid,
+          name: tx.category_name ?? "Lainnya",
+          color: tx.category_color ?? "#0D6E52",
+          icon: tx.category_icon ?? "Tag",
+          amount: tx.amount,
+          transaction_count: 1,
+        });
+      }
+    }
 
-  return {
-    ...invite,
-    space_name: sp?.name ?? "Ruang Keluarga",
-    inviter_name: pr?.full_name ?? "Pengundang",
-  };
-}
+    const categoryBreakdown: CategorySpendPoint[] = Array.from(catMap.values())
+      .sort((a, b) => b.amount - a.amount)
+      .map((item) => ({
+        ...item,
+        percentage:
+          monthExpense > 0 ? Math.round((item.amount / monthExpense) * 100) : 0,
+      }));
+
+    const daysInMonth = new Date(selYear, selMonth, 0).getDate();
+    const dailySpend: DailySpendPoint[] = [];
+    for (let day = 1; day <= daysInMonth; day++) {
+      const dayStr = String(day).padStart(2, "0");
+      const dateKey = `${month}-${dayStr}`;
+      const dayTxs = monthTxs.filter(
+        (t) => t.occurred_at.slice(0, 10) === dateKey
+      );
+      const expense = dayTxs
+        .filter((t) => t.type === "expense")
+        .reduce((acc, t) => acc + t.amount, 0);
+      const income = dayTxs
+        .filter((t) => t.type === "income")
+        .reduce((acc, t) => acc + t.amount, 0);
+      dailySpend.push({
+        date: dateKey,
+        dayLabel: String(day),
+        expense,
+        income,
+      });
+    }
+
+    return {
+      monthlyCashflow,
+      dailySpend,
+      categoryBreakdown,
+      monthIncome,
+      monthExpense,
+      monthNet,
+      savingsRate,
+    };
+  }
+);
+
+export const getSpaceInvites = cache(
+  async (spaceId: string): Promise<SpaceInvite[]> => {
+    if (!isSupabaseConfigured()) return [];
+
+    const supabase = await getSupabase();
+    const { data } = await supabase
+      .from("space_invites")
+      .select(
+        "id, space_id, code, created_by, expires_at, max_uses, used_count, revoked_at, created_at"
+      )
+      .eq("space_id", spaceId)
+      .order("created_at", { ascending: false });
+    return (data ?? []) as SpaceInvite[];
+  }
+);
+
+export const getInvitePreviewByCode = cache(
+  async (code: string): Promise<SpaceInvitePreview | null> => {
+    if (!isSupabaseConfigured()) return null;
+
+    const cleanCode = code.trim().toUpperCase();
+    const supabase = await getSupabase();
+    const { data: invite } = await supabase
+      .from("space_invites")
+      .select("*, spaces(name), profiles(full_name)")
+      .eq("code", cleanCode)
+      .single();
+
+    if (!invite) return null;
+    const sp = Array.isArray(invite.spaces) ? invite.spaces[0] : invite.spaces;
+    const pr = Array.isArray(invite.profiles)
+      ? invite.profiles[0]
+      : invite.profiles;
+
+    return {
+      ...invite,
+      space_name: sp?.name ?? "Ruang Keluarga",
+      inviter_name: pr?.full_name ?? "Pengundang",
+    };
+  }
+);
 
 export function getTodayDateString(): string {
   return getTodayISO();

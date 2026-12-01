@@ -18,22 +18,18 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        "rounded-[22px] bg-[#EFEFE9]/65 p-1.5 ring-1 ring-[#141916]/[0.06]",
+        "rounded-2xl bg-white border border-[#141916]/[0.08] px-6 py-10 text-center flex flex-col items-center justify-center",
         className
       )}
     >
-      <div className="rounded-[16px] bg-white px-6 py-10 text-center flex flex-col items-center justify-center">
-        <div className="w-12 h-12 rounded-2xl bg-[#E6F4EF] text-[#0D6E52] flex items-center justify-center mb-3.5">
-          <CategoryIcon name={icon} size={24} weight="duotone" />
-        </div>
-        <h3 className="text-base font-semibold tracking-tight text-[#141916]">
-          {title}
-        </h3>
-        <p className="mt-1 text-xs text-[#5A655E] max-w-[44ch] leading-relaxed">
-          {description}
-        </p>
-        {action && <div className="mt-5">{action}</div>}
+      <div className="w-10 h-10 rounded-xl bg-[#F6F7F4] border border-[#141916]/[0.06] text-[#5A655E] flex items-center justify-center mb-3">
+        <CategoryIcon name={icon} size={18} weight="regular" />
       </div>
+      <h3 className="text-sm font-medium text-[#141916]">{title}</h3>
+      <p className="mt-1 text-xs text-[#5A655E] max-w-[42ch] leading-relaxed">
+        {description}
+      </p>
+      {action && <div className="mt-4">{action}</div>}
     </div>
   );
 }
@@ -48,19 +44,19 @@ export function ErrorBanner({
   return (
     <div
       role="alert"
-      className="rounded-2xl bg-[#C83E37]/10 border border-[#C83E37]/25 p-4 flex items-center justify-between gap-4"
+      className="rounded-xl bg-[#C83E37]/[0.08] border border-[#C83E37]/20 p-4 flex items-center justify-between gap-4"
     >
-      <div className="flex items-center gap-3 text-xs text-[#C83E37]">
-        <WarningCircle size={18} weight="fill" className="shrink-0" />
+      <div className="flex items-center gap-2.5 text-xs text-[#B3322B]">
+        <WarningCircle size={16} weight="regular" className="shrink-0" />
         <span>{message}</span>
       </div>
       {onRetry && (
         <button
           type="button"
           onClick={onRetry}
-          className="rounded-full bg-[#C83E37] text-white px-3.5 py-1.5 text-xs font-medium hover:opacity-90 transition-opacity cursor-pointer"
+          className="rounded-lg bg-[#C83E37] hover:bg-[#B3322B] text-white px-3 py-1.5 text-xs font-medium transition-colors duration-150 cursor-pointer shrink-0"
         >
-          Coba Lagi
+          Coba lagi
         </button>
       )}
     </div>
@@ -70,10 +66,7 @@ export function ErrorBanner({
 export function SkeletonBlock({ className }: { className?: string }) {
   return (
     <div
-      className={cn(
-        "animate-pulse rounded-2xl bg-[#E5E7E0]",
-        className
-      )}
+      className={cn("animate-pulse rounded-xl bg-[#EAECE6]", className)}
     />
   );
 }

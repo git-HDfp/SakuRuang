@@ -223,7 +223,7 @@ export function ReportDownloadModal({
                   setErrorMessage(null);
                   setDownloadedNotice(null);
                 }}
-                className={`min-h-[42px] rounded-xl px-3 py-2 text-xs font-semibold transition-all cursor-pointer ${
+                className={`min-h-[42px] rounded-xl px-3 py-2 text-xs font-semibold transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer ${
                   mode === opt.id
                     ? "bg-[#0D6E52] text-white shadow-xs"
                     : "bg-[#F6F7F4] text-[#5A655E] hover:text-[#141916] ring-1 ring-[#141916]/[0.08]"
@@ -420,7 +420,7 @@ export function ReportDownloadModal({
             <button
               type="button"
               onClick={handlePrintPdf}
-              className="min-h-[48px] rounded-2xl bg-[#0D6E52] hover:bg-[#095740] active:scale-[0.98] text-white px-4 py-2.5 text-xs font-semibold flex items-center justify-between gap-2 transition-all cursor-pointer"
+              className="min-h-[48px] rounded-2xl bg-[#0D6E52] hover:bg-[#095740] active:scale-[0.98] text-white px-4 py-2.5 text-xs font-semibold flex items-center justify-between gap-2 transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer"
             >
               <span className="flex items-center gap-2">
                 <Printer size={18} weight="duotone" />
@@ -432,7 +432,7 @@ export function ReportDownloadModal({
             <button
               type="button"
               onClick={handleDownloadExcel}
-              className="min-h-[48px] rounded-2xl bg-[#0A4D3C] hover:bg-[#083B2E] active:scale-[0.98] text-white px-4 py-2.5 text-xs font-semibold flex items-center justify-between gap-2 transition-all cursor-pointer"
+              className="min-h-[48px] rounded-2xl bg-[#0A4D3C] hover:bg-[#083B2E] active:scale-[0.98] text-white px-4 py-2.5 text-xs font-semibold flex items-center justify-between gap-2 transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer"
             >
               <span className="flex items-center gap-2">
                 <FileXls size={18} weight="duotone" />
@@ -445,7 +445,7 @@ export function ReportDownloadModal({
           <button
             type="button"
             onClick={handleDownloadCsv}
-            className="min-h-[42px] w-full rounded-xl bg-[#EFEFE9] hover:bg-[#E4E5DD] active:scale-[0.98] text-[#141916] px-3.5 py-2 text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer"
+            className="min-h-[42px] w-full rounded-xl bg-[#EFEFE9] hover:bg-[#E4E5DD] active:scale-[0.98] text-[#141916] px-3.5 py-2 text-xs font-semibold flex items-center justify-center gap-2 transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer"
           >
             <FileCsv size={17} weight="duotone" className="text-[#0D6E52]" />
             <span>Unduh File CSV Mentah (.CSV)</span>

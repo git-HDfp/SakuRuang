@@ -63,7 +63,7 @@ export function FamilyClient({
       setCreateSpaceOpen(false);
       setNewSpaceName("");
       setSuccessMsg(
-        `Ruang Keluarga berhasil dibuat! Kode undangan: ${res.data.inviteCode}`
+        `Ruang keluarga berhasil dibuat. Kode undangan: ${res.data.inviteCode}`
       );
       router.refresh();
     });
@@ -110,7 +110,7 @@ export function FamilyClient({
       }
 
       setJoinCode("");
-      setSuccessMsg(`Berhasil menautkan akun ke ${res.data.spaceName}!`);
+      setSuccessMsg(`Berhasil menautkan akun ke ${res.data.spaceName}.`);
       router.refresh();
     });
   }
@@ -148,7 +148,7 @@ export function FamilyClient({
             setErrorMsg(null);
             setCreateSpaceOpen(true);
           }}
-          className="min-h-[44px] rounded-full bg-[#0D6E52] hover:bg-[#095740] active:scale-[0.98] text-white px-5 py-2.5 text-xs font-semibold flex items-center gap-2 shadow-xs transition-all cursor-pointer self-start sm:self-auto"
+          className="min-h-[40px] rounded-lg bg-[#0D6E52] hover:bg-[#095740] active:scale-[0.98] text-white px-5 py-2.5 text-xs font-semibold flex items-center gap-2 shadow-xs transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer self-start sm:self-auto"
         >
           <Plus size={15} weight="bold" />
           <span>Buat Ruang Keluarga Baru</span>
@@ -194,7 +194,7 @@ export function FamilyClient({
               return (
                 <div
                   key={sp.id}
-                  className={`rounded-2xl p-4 ring-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-all ${
+                  className={`rounded-2xl p-4 ring-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-[background-color,border-color,color,transform,opacity] duration-150 ${
                     isActive
                       ? "bg-[#E6F4EF]/65 ring-[#0D6E52]"
                       : "bg-[#F6F7F4] ring-[#141916]/[0.07]"
@@ -289,7 +289,7 @@ export function FamilyClient({
               <button
                 type="submit"
                 disabled={isPending || joinCode.trim().length < 6}
-                className="min-h-[44px] w-full rounded-full bg-[#0D6E52] hover:bg-[#095740] disabled:opacity-50 text-white px-5 py-2 text-xs font-semibold transition-all cursor-pointer"
+                className="min-h-[44px] w-full rounded-lg bg-[#0D6E52] hover:bg-[#095740] disabled:opacity-50 text-white px-5 py-2 text-xs font-semibold transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer"
               >
                 {isPending ? "Memverifikasi Kode..." : "Tautkan ke Ruang Keluarga"}
               </button>
@@ -365,7 +365,7 @@ export function FamilyClient({
               type="button"
               disabled={isPending}
               onClick={handleGenerateInvite}
-              className="min-h-[38px] rounded-full bg-[#0D6E52] hover:bg-[#095740] text-white px-4 py-1.5 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer self-start sm:self-auto"
+              className="min-h-[38px] rounded-lg bg-[#0D6E52] hover:bg-[#095740] text-white px-4 py-1.5 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer self-start sm:self-auto"
             >
               <Plus size={14} weight="bold" />
               <span>Buat Kode Undangan Baru</span>
@@ -381,7 +381,7 @@ export function FamilyClient({
               <button
                 type="button"
                 onClick={handleGenerateInvite}
-                className="rounded-full bg-[#0D6E52] text-white px-4 py-2 text-xs font-semibold cursor-pointer"
+                className="rounded-lg bg-[#0D6E52] hover:bg-[#095740] text-white px-4 py-2 text-xs font-semibold cursor-pointer"
               >
                 + Buat Kode & Link Undangan
               </button>
@@ -525,7 +525,7 @@ export function FamilyClient({
           <button
             type="submit"
             disabled={isPending || newSpaceName.trim().length < 2}
-            className="min-h-[46px] w-full rounded-full bg-[#0D6E52] hover:bg-[#095740] disabled:opacity-50 text-white px-5 py-2.5 text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+            className="min-h-[44px] w-full rounded-lg bg-[#0D6E52] hover:bg-[#095740] disabled:opacity-50 text-white px-5 py-2.5 text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
           >
             <Check size={17} weight="bold" />
             <span>

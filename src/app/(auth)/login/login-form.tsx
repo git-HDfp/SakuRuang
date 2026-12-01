@@ -2,20 +2,24 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { AnimatePresence, motion } from "motion/react";
 import { ArrowRight, WarningCircle } from "@phosphor-icons/react";
 import { signInAction, signUpAction } from "@/actions/auth";
-import { GoogleSignInButton } from "@/components/auth/google-sign-in-button";
+
+const EASE_OUT: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 export function LoginForm({
   nextPath,
   initialError,
+  initialMode = "signin",
 }: {
   nextPath: string;
   initialError?: string | null;
+  initialMode?: "signin" | "signup";
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [mode, setMode] = useState<"signin" | "signup">(initialMode);
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -23,6 +27,12 @@ export function LoginForm({
     initialError ?? null
   );
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
+
+  function handleSwitchMode(nextMode: "signin" | "signup") {
+    setMode(nextMode);
+    setErrorMessage(null);
+    setFieldErrors({});
+  }
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -48,81 +58,99 @@ export function LoginForm({
 
   return (
     <div className="space-y-5">
-      {/* Tab Switcher: Masuk vs Daftar Baru */}
-      <div className="grid grid-cols-2 rounded-xl bg-[#F6F7F4] p-1 border border-[#141916]/[0.08]">
-        <button
-          type="button"
-          onClick={() => {
-            setMode("signin");
-            setErrorMessage(null);
-            setFieldErrors({});
-          }}
-          className={`min-h-[38px] rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-            mode === "signin"
-              ? "bg-white text-[#141916] shadow-2xs"
-              : "text-[#5A655E] hover:text-[#141916]"
-          }`}
-        >
-          Masuk Akun
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setMode("signup");
-            setErrorMessage(null);
-            setFieldErrors({});
-          }}
-          className={`min-h-[38px] rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-            mode === "signup"
-              ? "bg-white text-[#141916] shadow-2xs"
-              : "text-[#5A655E] hover:text-[#141916]"
-          }`}
-        >
-          Daftar Baru
-        </button>
+      {/* Segmented Switcher: Masuk vs Daftar */}
+      <div className="relative grid grid-cols-2 rounded-xl bg-[#F6F7F4] p-1 border border-[#141916]/[0.08]">
+        {(["signin", "signup"] as const).map((tab) => {
+          const isActive = mode === tab;
+          return (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => handleSwitchMode(tab)}
+              className={`relative z-10 min-h-[40px] rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer ${
+                isActive
+                  ? "text-[#141916]"
+                  : "text-[#5A655E] hover:text-[#141916]"
+              }`}
+            >
+              {isActive && (
+                <motion.span
+                  layoutId="auth-mode-pill"
+                  transition={{ duration: 0.22, ease: EASE_OUT }}
+                  className="absolute inset-0 rounded-lg bg-white border border-[#141916]/[0.08] shadow-[0_1px_2px_rgba(20,25,22,0.05)]"
+                />
+              )}
+              <span className="relative z-10">
+                {tab === "signin" ? "Masuk akun" : "Daftar baru"}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
-      {errorMessage && (
-        <div
-          role="alert"
-          className="rounded-xl bg-[#C83E37]/10 border border-[#C83E37]/25 px-3.5 py-3 text-xs text-[#C83E37] flex items-start gap-2.5"
-        >
-          <WarningCircle size={16} weight="fill" className="shrink-0 mt-0.5" />
-          <span>{errorMessage}</span>
-        </div>
-      )}
-
-      <form onSubmit={handleSubmit} className="space-y-3.5" noValidate>
-        {mode === "signup" && (
-          <div className="flex flex-col gap-1.5">
-            <label
-              htmlFor="auth-fullname"
-              className="text-xs font-medium text-[#141916]"
-            >
-              Nama Lengkap
-            </label>
-            <input
-              id="auth-fullname"
-              type="text"
-              autoComplete="name"
-              required
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              placeholder="Nama Anda"
-              className="min-h-[44px] w-full rounded-xl bg-[#F6F7F4] px-3.5 py-2.5 text-sm text-[#141916] placeholder:text-[#5A655E]/60 border border-[#141916]/[0.12] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D6E52] transition-all"
+      <AnimatePresence mode="wait">
+        {errorMessage && (
+          <motion.div
+            key="auth-error"
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.2, ease: EASE_OUT }}
+            role="alert"
+            className="rounded-xl bg-[#C83E37]/[0.08] border border-[#C83E37]/20 px-3.5 py-3 text-xs text-[#B3322B] flex items-start gap-2.5"
+          >
+            <WarningCircle
+              size={16}
+              weight="regular"
+              className="shrink-0 mt-0.5"
             />
-            {fieldErrors.fullName?.[0] && (
-              <p className="text-xs text-[#C83E37]">{fieldErrors.fullName[0]}</p>
-            )}
-          </div>
+            <span>{errorMessage}</span>
+          </motion.div>
         )}
+      </AnimatePresence>
+
+      <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+        <AnimatePresence initial={false}>
+          {mode === "signup" && (
+            <motion.div
+              key="fullname-field"
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.2, ease: EASE_OUT }}
+              className="flex flex-col gap-1.5"
+            >
+              <label
+                htmlFor="auth-fullname"
+                className="text-xs font-medium text-[#141916]"
+              >
+                Nama lengkap
+              </label>
+              <input
+                id="auth-fullname"
+                type="text"
+                autoComplete="name"
+                required
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="Nama Anda"
+                className="min-h-[44px] w-full rounded-lg bg-[#F6F7F4] px-3.5 py-2.5 text-sm text-[#141916] placeholder:text-[#768079] border border-[#141916]/[0.1] focus:bg-white focus:outline-none focus:border-[#0D6E52] focus:ring-2 focus:ring-[#0D6E52]/20 transition-colors duration-150"
+              />
+              {fieldErrors.fullName?.[0] && (
+                <p className="text-xs text-[#C83E37]">
+                  {fieldErrors.fullName[0]}
+                </p>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <div className="flex flex-col gap-1.5">
           <label
             htmlFor="auth-email"
             className="text-xs font-medium text-[#141916]"
           >
-            Alamat Email
+            Alamat email
           </label>
           <input
             id="auth-email"
@@ -132,7 +160,7 @@ export function LoginForm({
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="nama@email.com"
-            className="min-h-[44px] w-full rounded-xl bg-[#F6F7F4] px-3.5 py-2.5 text-sm text-[#141916] placeholder:text-[#5A655E]/60 border border-[#141916]/[0.12] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D6E52] transition-all"
+            className="min-h-[44px] w-full rounded-lg bg-[#F6F7F4] px-3.5 py-2.5 text-sm text-[#141916] placeholder:text-[#768079] border border-[#141916]/[0.1] focus:bg-white focus:outline-none focus:border-[#0D6E52] focus:ring-2 focus:ring-[#0D6E52]/20 transition-colors duration-150"
           />
           {fieldErrors.email?.[0] && (
             <p className="text-xs text-[#C83E37]">{fieldErrors.email[0]}</p>
@@ -144,7 +172,7 @@ export function LoginForm({
             htmlFor="auth-password"
             className="text-xs font-medium text-[#141916]"
           >
-            Kata Sandi
+            Kata sandi
           </label>
           <input
             id="auth-password"
@@ -158,7 +186,7 @@ export function LoginForm({
             placeholder={
               mode === "signin" ? "Kata sandi Anda" : "Minimal 8 karakter"
             }
-            className="min-h-[44px] w-full rounded-xl bg-[#F6F7F4] px-3.5 py-2.5 text-sm text-[#141916] placeholder:text-[#5A655E]/60 border border-[#141916]/[0.12] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D6E52] transition-all"
+            className="min-h-[44px] w-full rounded-lg bg-[#F6F7F4] px-3.5 py-2.5 text-sm text-[#141916] placeholder:text-[#768079] border border-[#141916]/[0.1] focus:bg-white focus:outline-none focus:border-[#0D6E52] focus:ring-2 focus:ring-[#0D6E52]/20 transition-colors duration-150"
           />
           {fieldErrors.password?.[0] && (
             <p className="text-xs text-[#C83E37]">{fieldErrors.password[0]}</p>
@@ -168,36 +196,22 @@ export function LoginForm({
         <button
           type="submit"
           disabled={isPending}
-          className="group min-h-[46px] w-full rounded-xl bg-[#0D6E52] hover:bg-[#095740] active:scale-[0.99] disabled:opacity-60 text-white px-5 py-2.5 text-sm font-semibold flex items-center justify-between transition-all cursor-pointer"
+          className="group min-h-[44px] w-full rounded-lg bg-[#0D6E52] hover:bg-[#095740] active:scale-[0.98] disabled:opacity-60 text-white px-4 py-2.5 text-sm font-medium flex items-center justify-between transition-[background-color,transform,opacity] duration-150 cursor-pointer"
         >
           <span>
             {isPending
               ? "Memproses..."
               : mode === "signin"
-              ? "Masuk ke Dashboard"
-              : "Daftar & Buka Ruang Pribadi"}
+              ? "Masuk ke dashboard"
+              : "Daftar & buka ruang pribadi"}
           </span>
           <ArrowRight
             size={16}
-            weight="bold"
-            className="group-hover:translate-x-0.5 transition-transform"
+            weight="regular"
+            className="transition-transform duration-150 group-hover:translate-x-0.5"
           />
         </button>
       </form>
-
-      <div className="relative py-1">
-        <div className="absolute inset-0 flex items-center">
-          <div className="w-full border-t border-[#141916]/[0.08]" />
-        </div>
-        <div className="relative flex justify-center text-[11px] uppercase tracking-wider font-mono text-[#5A655E]">
-          <span className="bg-white px-2.5">atau</span>
-        </div>
-      </div>
-
-      <GoogleSignInButton
-        nextPath={nextPath}
-        label="Lanjutkan dengan Akun Google"
-      />
     </div>
   );
 }
