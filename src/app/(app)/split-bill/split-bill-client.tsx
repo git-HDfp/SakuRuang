@@ -12,6 +12,7 @@ import {
   WarningCircle,
 } from "@phosphor-icons/react";
 import { BezelCard } from "@/components/ui/bezel-card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState, ErrorBanner } from "@/components/ui/empty-state";
 import { ModalSheet } from "@/components/ui/modal-sheet";
 import { AmountCalculator } from "@/components/calculator/amount-calculator";
@@ -46,6 +47,10 @@ export function SplitBillClient({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [createOpen, setCreateOpen] = useState(false);
+  const [deletingBill, setDeletingBill] =
+    useState<SplitBillWithParticipants | null>(null);
+  const [removingParticipant, setRemovingParticipant] =
+    useState<DraftParticipant | null>(null);
   const [recordToWalletOnPay, setRecordToWalletOnPay] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
@@ -273,14 +278,18 @@ export function SplitBillClient({
     });
   }
 
-  function handleDeleteBill(id: string) {
+  function handleConfirmDeleteBill() {
+    if (!deletingBill) return;
+    const targetId = deletingBill.id;
     setPageError(null);
     startTransition(async () => {
-      const res = await deleteSplitBillAction(id);
+      const res = await deleteSplitBillAction(targetId);
       if (!res.ok) {
         setPageError(res.error);
+        setDeletingBill(null);
         return;
       }
+      setDeletingBill(null);
       router.refresh();
     });
   }
@@ -454,7 +463,7 @@ export function SplitBillClient({
                     <button
                       type="button"
                       disabled={isPending}
-                      onClick={() => handleDeleteBill(bill.id)}
+                      onClick={() => setDeletingBill(bill)}
                       title="Hapus Split Bill"
                       aria-label="Hapus Split Bill"
                       className="min-w-[36px] min-h-[36px] rounded-xl bg-[#F6F7F4] hover:bg-[#C83E37]/10 text-[#5A655E] hover:text-[#C83E37] flex items-center justify-center transition-colors cursor-pointer"
@@ -796,7 +805,7 @@ export function SplitBillClient({
                     {participants.length > 2 && (
                       <button
                         type="button"
-                        onClick={() => handleRemoveParticipant(p.key)}
+                        onClick={() => setRemovingParticipant(p)}
                         className="text-[#5A655E] hover:text-[#C83E37] p-1 cursor-pointer"
                         aria-label="Hapus peserta"
                       >
@@ -823,6 +832,69 @@ export function SplitBillClient({
           </button>
         </form>
       </ModalSheet>
+
+      {/* Confirm Delete Split Bill Dialog */}
+      <ConfirmDialog
+        open={Boolean(deletingBill)}
+        onClose={() => setDeletingBill(null)}
+        onConfirm={handleConfirmDeleteBill}
+        title="Hapus Split Bill Ini?"
+        description="Seluruh catatan patungan beserta daftar peserta dan status pelunasannya akan dihapus permanen."
+        confirmLabel="Ya, Hapus Split Bill"
+        isPending={isPending}
+        detailItems={
+          deletingBill
+            ? [
+                { label: "Judul patungan", value: deletingBill.title },
+                {
+                  label: "Total tagihan",
+                  value: formatIDR(deletingBill.grand_total),
+                  mono: true,
+                },
+                {
+                  label: "Jumlah peserta",
+                  value: `${deletingBill.participants.length} orang`,
+                  mono: true,
+                },
+                {
+                  label: "Tanggal",
+                  value: formatDateID(deletingBill.occurred_at),
+                },
+              ]
+            : undefined
+        }
+        warningNote="Transaksi pelunasan yang sudah terlanjur dicatat ke kantong tetap tersimpan di Riwayat Transaksi."
+      />
+
+      {/* Confirm Remove Draft Participant Dialog */}
+      <ConfirmDialog
+        open={Boolean(removingParticipant)}
+        onClose={() => setRemovingParticipant(null)}
+        onConfirm={() => {
+          if (removingParticipant) {
+            handleRemoveParticipant(removingParticipant.key);
+          }
+          setRemovingParticipant(null);
+        }}
+        title="Hapus Peserta dari Patungan?"
+        description="Peserta ini akan dikeluarkan dari daftar pembagian tagihan dan porsi peserta lain akan dihitung ulang."
+        confirmLabel="Ya, Hapus Peserta"
+        detailItems={
+          removingParticipant
+            ? [
+                {
+                  label: "Nama peserta",
+                  value: removingParticipant.participantName || "(Tanpa nama)",
+                },
+                {
+                  label: "Bagian saat ini",
+                  value: formatIDR(removingParticipant.shareAmount),
+                  mono: true,
+                },
+              ]
+            : undefined
+        }
+      />
     </div>
   );
 }

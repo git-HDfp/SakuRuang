@@ -86,17 +86,37 @@ export const getCurrentUserProfile = cache(
 const getSpaceWalletsAll = cache(
   async (spaceId: string): Promise<Wallet[]> => {
     const supabase = await getSupabase();
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("wallets")
       .select(
-        "id, space_id, name, type, balance, color, icon, is_archived, created_by, created_at"
+        "id, space_id, name, type, balance, initial_balance, balance_updated_at, color, icon, is_archived, created_by, created_at"
       )
       .eq("space_id", spaceId)
       .order("created_at", { ascending: true });
 
+    if (error) {
+      // Fallback aman jika migrasi 0003_wallet_initial_balance.sql belum dijalankan di Supabase
+      const fallback = await supabase
+        .from("wallets")
+        .select(
+          "id, space_id, name, type, balance, color, icon, is_archived, created_by, created_at"
+        )
+        .eq("space_id", spaceId)
+        .order("created_at", { ascending: true });
+
+      return ((fallback.data ?? []) as Array<Omit<Wallet, "initial_balance" | "balance_updated_at">>).map((w) => ({
+        ...w,
+        balance: Number(w.balance),
+        initial_balance: 0,
+        balance_updated_at: null,
+      }));
+    }
+
     return ((data ?? []) as Wallet[]).map((w) => ({
       ...w,
       balance: Number(w.balance),
+      initial_balance: Number(w.initial_balance ?? 0),
+      balance_updated_at: w.balance_updated_at ?? null,
     }));
   }
 );

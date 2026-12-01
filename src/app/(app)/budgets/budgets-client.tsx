@@ -11,6 +11,7 @@ import {
 } from "@phosphor-icons/react";
 import { BezelCard } from "@/components/ui/bezel-card";
 import { CategoryIcon } from "@/components/ui/category-icon";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState, ErrorBanner } from "@/components/ui/empty-state";
 import { ModalSheet } from "@/components/ui/modal-sheet";
 import { AmountCalculator } from "@/components/calculator/amount-calculator";
@@ -37,6 +38,8 @@ export function BudgetsClient({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [modalOpen, setModalOpen] = useState(false);
+  const [deletingBudget, setDeletingBudget] =
+    useState<BudgetWithProgress | null>(null);
 
   const expenseCategories = session.categories.filter(
     (c) => c.type === "expense"
@@ -96,14 +99,18 @@ export function BudgetsClient({
     });
   }
 
-  function handleDeleteBudget(id: string) {
+  function handleConfirmDeleteBudget() {
+    if (!deletingBudget) return;
+    const targetId = deletingBudget.id;
     setPageError(null);
     startTransition(async () => {
-      const res = await deleteBudgetAction(id);
+      const res = await deleteBudgetAction(targetId);
       if (!res.ok) {
         setPageError(res.error);
+        setDeletingBudget(null);
         return;
       }
+      setDeletingBudget(null);
       router.refresh();
     });
   }
@@ -298,7 +305,7 @@ export function BudgetsClient({
                     <button
                       type="button"
                       disabled={isPending}
-                      onClick={() => handleDeleteBudget(b.id)}
+                      onClick={() => setDeletingBudget(b)}
                       title="Hapus anggaran"
                       aria-label="Hapus anggaran"
                       className="min-w-[34px] min-h-[34px] rounded-xl bg-[#F6F7F4] hover:bg-[#C83E37]/10 text-[#5A655E] hover:text-[#C83E37] flex items-center justify-center transition-colors cursor-pointer"
@@ -413,6 +420,35 @@ export function BudgetsClient({
           </button>
         </form>
       </ModalSheet>
+
+      <ConfirmDialog
+        open={Boolean(deletingBudget)}
+        onClose={() => setDeletingBudget(null)}
+        onConfirm={handleConfirmDeleteBudget}
+        title="Hapus Anggaran Kategori?"
+        description="Batas anggaran bulanan untuk kategori ini akan dihapus dari daftar pemantauan."
+        confirmLabel="Ya, Hapus Anggaran"
+        isPending={isPending}
+        detailItems={
+          deletingBudget
+            ? [
+                { label: "Kategori", value: deletingBudget.category_name },
+                { label: "Periode", value: formatMonthLabel(selectedMonth) },
+                {
+                  label: "Plafon anggaran",
+                  value: formatIDR(deletingBudget.amount_limit),
+                  mono: true,
+                },
+                {
+                  label: "Terpakai",
+                  value: formatIDR(deletingBudget.spent),
+                  mono: true,
+                },
+              ]
+            : undefined
+        }
+        warningNote="Catatan transaksi pengeluaran pada kategori ini tidak akan terhapus — hanya target batas anggarannya saja yang dihapus."
+      />
     </div>
   );
 }

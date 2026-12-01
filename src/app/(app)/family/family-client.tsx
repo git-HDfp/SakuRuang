@@ -14,6 +14,7 @@ import {
   WarningCircle,
 } from "@phosphor-icons/react";
 import { BezelCard } from "@/components/ui/bezel-card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ModalSheet } from "@/components/ui/modal-sheet";
 import {
   acceptSpaceInviteAction,
@@ -36,6 +37,9 @@ export function FamilyClient({
   const [isPending, startTransition] = useTransition();
 
   const [createSpaceOpen, setCreateSpaceOpen] = useState(false);
+  const [revokingInvite, setRevokingInvite] = useState<SpaceInvite | null>(
+    null
+  );
   const [newSpaceName, setNewSpaceName] = useState("");
   const [joinCode, setJoinCode] = useState("");
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
@@ -92,14 +96,21 @@ export function FamilyClient({
     });
   }
 
-  function handleRevokeInvite(inviteId: string) {
+  function handleConfirmRevokeInvite() {
+    if (!revokingInvite) return;
+    const targetId = revokingInvite.id;
+    const targetCode = revokingInvite.code;
     setErrorMsg(null);
+    setSuccessMsg(null);
     startTransition(async () => {
-      const res = await revokeSpaceInviteAction(inviteId);
+      const res = await revokeSpaceInviteAction(targetId);
       if (!res.ok) {
         setErrorMsg(res.error);
+        setRevokingInvite(null);
         return;
       }
+      setRevokingInvite(null);
+      setSuccessMsg(`Kode undangan ${targetCode} berhasil dicabut.`);
       router.refresh();
     });
   }
@@ -493,7 +504,7 @@ export function FamilyClient({
                         <button
                           type="button"
                           disabled={isPending}
-                          onClick={() => handleRevokeInvite(inv.id)}
+                          onClick={() => setRevokingInvite(inv)}
                           className="min-h-[36px] rounded-xl bg-white hover:bg-[#C83E37]/10 px-3 py-1.5 text-xs font-medium text-[#C83E37] ring-1 ring-[#C83E37]/20 flex items-center gap-1 cursor-pointer ml-auto"
                         >
                           <Prohibit size={14} />
@@ -557,6 +568,37 @@ export function FamilyClient({
           </button>
         </form>
       </ModalSheet>
+
+      <ConfirmDialog
+        open={Boolean(revokingInvite)}
+        onClose={() => setRevokingInvite(null)}
+        onConfirm={handleConfirmRevokeInvite}
+        title="Cabut Kode Undangan?"
+        description="Kode dan tautan undangan ini akan segera dinonaktifkan secara permanen."
+        confirmLabel="Ya, Cabut Undangan"
+        isPending={isPending}
+        detailItems={
+          revokingInvite
+            ? [
+                {
+                  label: "Kode undangan",
+                  value: revokingInvite.code,
+                  mono: true,
+                },
+                {
+                  label: "Pemakaian",
+                  value: `${revokingInvite.used_count}/${revokingInvite.max_uses}`,
+                  mono: true,
+                },
+                {
+                  label: "Berlaku hingga",
+                  value: formatDateID(revokingInvite.expires_at),
+                },
+              ]
+            : undefined
+        }
+        warningNote="Anggota yang sudah bergabung tetap memiliki akses, namun orang lain tidak dapat lagi bergabung memakai kode ini."
+      />
     </div>
   );
 }

@@ -14,6 +14,7 @@ import {
 } from "@phosphor-icons/react";
 import { AmountCalculator } from "@/components/calculator/amount-calculator";
 import { CategoryIcon, AVAILABLE_ICONS } from "@/components/ui/category-icon";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { createTransactionAction } from "@/actions/transactions";
 import { createCategoryAction } from "@/actions/categories";
 import { uploadReceiptToSupabase } from "@/lib/supabase/receipts";
@@ -73,6 +74,8 @@ export function TransactionForm({
   );
   const [receiptNote, setReceiptNote] = useState<string>("");
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
+  const [confirmRemoveReceiptOpen, setConfirmRemoveReceiptOpen] =
+    useState(false);
 
   // Inline custom category creator
   const [showNewCat, setShowNewCat] = useState(false);
@@ -536,7 +539,7 @@ export function TransactionForm({
                 </button>
                 <button
                   type="button"
-                  onClick={handleRemoveReceipt}
+                  onClick={() => setConfirmRemoveReceiptOpen(true)}
                   aria-label="Hapus foto nota"
                   className="min-w-[32px] min-h-[32px] rounded-md bg-[#F6F7F4] hover:bg-[#C83E37]/[0.1] text-[#5A655E] hover:text-[#C83E37] flex items-center justify-center transition-colors cursor-pointer"
                 >
@@ -585,6 +588,29 @@ export function TransactionForm({
               } ${amount > 0 ? formatIDR(amount) : ""}`}
         </span>
       </button>
+      <ConfirmDialog
+        open={confirmRemoveReceiptOpen}
+        onClose={() => setConfirmRemoveReceiptOpen(false)}
+        onConfirm={() => {
+          handleRemoveReceipt();
+          setConfirmRemoveReceiptOpen(false);
+        }}
+        title="Hapus Lampiran Foto Nota?"
+        description="Foto nota dan keterangan bukti yang sudah dipilih akan dilepas dari transaksi ini."
+        confirmLabel="Ya, Hapus Foto"
+        detailItems={
+          receiptFile
+            ? [
+                { label: "Nama file", value: receiptFile.name },
+                {
+                  label: "Ukuran",
+                  value: `${(receiptFile.size / 1024).toFixed(0)} KB`,
+                  mono: true,
+                },
+              ]
+            : undefined
+        }
+      />
     </form>
   );
 }

@@ -6,17 +6,21 @@ import {
   Archive,
   ArrowsLeftRight,
   Check,
+  Coins,
   PencilSimple,
   Plus,
+  SlidersHorizontal,
   UsersThree,
   WarningCircle,
 } from "@phosphor-icons/react";
 import { BezelCard } from "@/components/ui/bezel-card";
 import { CategoryIcon, AVAILABLE_ICONS } from "@/components/ui/category-icon";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState, ErrorBanner } from "@/components/ui/empty-state";
 import { ModalSheet } from "@/components/ui/modal-sheet";
 import { AmountCalculator } from "@/components/calculator/amount-calculator";
 import {
+  adjustWalletBalanceAction,
   archiveWalletAction,
   createWalletAction,
   transferBetweenWalletsAction,
@@ -55,12 +59,14 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
   const [createOpen, setCreateOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
   const [editingWallet, setEditingWallet] = useState<Wallet | null>(null);
+  const [adjustingWallet, setAdjustingWallet] = useState<Wallet | null>(null);
+  const [archivingWallet, setArchivingWallet] = useState<Wallet | null>(null);
   const [modalKey, setModalKey] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
 
-  // Create Wallet Form State
+  // Create & Edit Wallet Form State
   const [targetSpaceId, setTargetSpaceId] = useState<string>(
     session.activeSpace.id
   );
@@ -69,6 +75,14 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
   const [initialBalance, setInitialBalance] = useState(0);
   const [color, setColor] = useState("#0D6E52");
   const [icon, setIcon] = useState("Wallet");
+
+  // Balance Adjust / Initial Balance Form State
+  const [adjustMode, setAdjustMode] = useState<"initial" | "adjust">("initial");
+  const [adjustTargetAmount, setAdjustTargetAmount] = useState<number>(0);
+  const [adjustRecordAsTx, setAdjustRecordAsTx] = useState<boolean>(false);
+  const [adjustCategoryId, setAdjustCategoryId] = useState<string>("");
+  const [adjustDate, setAdjustDate] = useState<string>(getTodayISO());
+  const [adjustNote, setAdjustNote] = useState<string>("");
 
   // Transfer Form State
   const [sourceWalletId, setSourceWalletId] = useState<string>(
@@ -102,6 +116,44 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
     setColor(wallet.color);
     setIcon(wallet.icon);
     setErrorMsg(null);
+  }
+
+  function openAdjustModal(
+    wallet: Wallet,
+    preferredMode?: "initial" | "adjust"
+  ) {
+    const defaultMode: "initial" | "adjust" =
+      preferredMode ??
+      (wallet.balance === 0 && wallet.initial_balance === 0
+        ? "initial"
+        : "adjust");
+
+    setAdjustingWallet(wallet);
+    setAdjustMode(defaultMode);
+    setAdjustTargetAmount(
+      defaultMode === "initial"
+        ? Math.max(0, wallet.initial_balance)
+        : Math.max(0, wallet.balance)
+    );
+    setAdjustRecordAsTx(false);
+    setAdjustCategoryId("");
+    setAdjustDate(getTodayISO());
+    setAdjustNote("");
+    setErrorMsg(null);
+    setModalKey((k) => k + 1);
+  }
+
+  function handleSwitchAdjustMode(nextMode: "initial" | "adjust") {
+    if (!adjustingWallet) return;
+    setAdjustMode(nextMode);
+    setAdjustTargetAmount(
+      nextMode === "initial"
+        ? Math.max(0, adjustingWallet.initial_balance)
+        : Math.max(0, adjustingWallet.balance)
+    );
+    setAdjustRecordAsTx(false);
+    setErrorMsg(null);
+    setModalKey((k) => k + 1);
   }
 
   function handleCreateWallet(e: React.FormEvent<HTMLFormElement>) {
@@ -163,19 +215,88 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
       }
 
       setEditingWallet(null);
+      setNoticeMsg(`Kantong "${name.trim()}" berhasil diperbarui.`);
       router.refresh();
     });
   }
 
-  function handleArchiveWallet(walletId: string) {
+  function handleAdjustBalanceSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!adjustingWallet) return;
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    setPageError(null);
+
+    const previewDelta = adjustTargetAmount - adjustingWallet.balance;
+    const txDir = previewDelta >= 0 ? "income" : "expense";
+    const matchingCategories = session.categories.filter(
+      (c) => c.type === txDir
+    );
+    const resolvedCategoryId =
+      adjustMode === "adjust" && adjustRecordAsTx
+        ? adjustCategoryId || matchingCategories[0]?.id || null
+        : null;
+
+    startTransition(async () => {
+      const res = await adjustWalletBalanceAction({
+        spaceId: session.activeSpace.id,
+        walletId: adjustingWallet.id,
+        mode: adjustMode,
+        targetAmount: adjustTargetAmount,
+        recordAsTransaction: adjustMode === "adjust" ? adjustRecordAsTx : false,
+        categoryId: resolvedCategoryId,
+        occurredAt: adjustMode === "adjust" && adjustRecordAsTx ? adjustDate : undefined,
+        note: adjustNote.trim() || undefined,
+      });
+
+      if (!res.ok) {
+        setErrorMsg(res.error);
+        return;
+      }
+
+      const walletName = adjustingWallet.name;
+      setAdjustingWallet(null);
+
+      if (adjustMode === "initial") {
+        setNoticeMsg(
+          `Saldo awal "${walletName}" ditetapkan menjadi ${formatIDR(
+            adjustTargetAmount
+          )}. Saldo saat ini: ${formatIDR(res.data.newBalance)}.`
+        );
+      } else if (res.data.delta === 0) {
+        setNoticeMsg(`Saldo "${walletName}" sudah sesuai (${formatIDR(res.data.newBalance)}).`);
+      } else if (res.data.transactionId) {
+        setNoticeMsg(
+          `Saldo "${walletName}" disesuaikan menjadi ${formatIDR(
+            res.data.newBalance
+          )} dan selisihnya dicatat di riwayat transaksi.`
+        );
+      } else {
+        setNoticeMsg(
+          `Saldo "${walletName}" disesuaikan dari ${formatIDR(
+            res.data.previousBalance
+          )} menjadi ${formatIDR(res.data.newBalance)}.`
+        );
+      }
+
+      router.refresh();
+    });
+  }
+
+  function handleConfirmArchiveWallet() {
+    if (!archivingWallet) return;
+    const targetWallet = archivingWallet;
     setPageError(null);
     setNoticeMsg(null);
     startTransition(async () => {
-      const res = await archiveWalletAction(walletId);
+      const res = await archiveWalletAction(targetWallet.id);
       if (!res.ok) {
         setPageError(res.error);
+        setArchivingWallet(null);
         return;
       }
+      setArchivingWallet(null);
+      setNoticeMsg(`Kantong "${targetWallet.name}" berhasil diarsipkan.`);
       router.refresh();
     });
   }
@@ -206,6 +327,29 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
     });
   }
 
+  // Computed preview values for Adjust Balance modal
+  const adjustDelta = adjustingWallet
+    ? adjustMode === "adjust"
+      ? adjustTargetAmount - adjustingWallet.balance
+      : adjustTargetAmount - adjustingWallet.initial_balance
+    : 0;
+
+  const projectedBalanceAfterInitial = adjustingWallet
+    ? adjustingWallet.balance +
+      (adjustTargetAmount - adjustingWallet.initial_balance)
+    : 0;
+
+  const adjustTxType: "income" | "expense" =
+    adjustDelta >= 0 ? "income" : "expense";
+  const adjustCategories = session.categories.filter(
+    (c) => c.type === adjustTxType
+  );
+  const selectedAdjustCategoryId = adjustCategories.some(
+    (c) => c.id === adjustCategoryId
+  )
+    ? adjustCategoryId
+    : adjustCategories[0]?.id ?? "";
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -215,11 +359,12 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
             Multi-Kantong & Dompet
           </h1>
           <p className="text-xs text-[#5A655E] mt-1">
-            Pisahkan alokasi dana ke banyak kantong di{" "}
+            Atur saldo awal, sesuaikan saldo aktual, atau pisahkan alokasi dana
+            di{" "}
             <span className="font-semibold text-[#141916]">
               {session.activeSpace.name}
-            </span>{" "}
-            atau bagikan ke Ruang Keluarga.
+            </span>
+            .
           </p>
         </div>
 
@@ -239,7 +384,11 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
               }}
               className="min-h-[42px] rounded-full bg-[#EFEFE9] hover:bg-[#E4E5DD] text-[#141916] px-4 py-2 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <ArrowsLeftRight size={15} weight="bold" className="text-[#0D6E52]" />
+              <ArrowsLeftRight
+                size={15}
+                weight="bold"
+                className="text-[#0D6E52]"
+              />
               <span>Transfer Antar Kantong</span>
             </button>
           )}
@@ -247,7 +396,7 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
           <button
             type="button"
             onClick={openCreateModal}
-            className="min-h-[40px] rounded-lg bg-[#0D6E52] hover:bg-[#095740] active:scale-[0.98] text-white px-5 py-2 text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer"
+            className="min-h-[42px] rounded-lg bg-[#0D6E52] hover:bg-[#095740] active:scale-[0.98] text-white px-5 py-2 text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer"
           >
             <Plus size={15} weight="bold" />
             <span>Tambah Kantong Baru</span>
@@ -319,25 +468,23 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-5">
-          {session.wallets.map((w, idx) => {
-            const colSpan =
-              idx === 0 && session.wallets.length % 2 !== 0
-                ? "lg:col-span-6"
-                : "lg:col-span-6";
+          {session.wallets.map((w) => {
             const shareRatio =
               totalBalance > 0
                 ? Math.max(0, Math.round((w.balance / totalBalance) * 100))
                 : 0;
+            const needsInitialSetup =
+              w.balance === 0 && w.initial_balance === 0;
 
             return (
               <BezelCard
                 key={w.id}
-                className={colSpan}
+                className="lg:col-span-6"
                 innerClassName="flex flex-col justify-between"
               >
                 <div>
                   <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
                       <span
                         style={{
                           backgroundColor: `${w.color}18`,
@@ -345,10 +492,14 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
                         }}
                         className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
                       >
-                        <CategoryIcon name={w.icon} size={22} weight="duotone" />
+                        <CategoryIcon
+                          name={w.icon}
+                          size={22}
+                          weight="duotone"
+                        />
                       </span>
-                      <div>
-                        <h2 className="text-base font-semibold tracking-tight text-[#141916]">
+                      <div className="min-w-0">
+                        <h2 className="text-base font-semibold tracking-tight text-[#141916] truncate">
                           {w.name}
                         </h2>
                         <span className="text-xs text-[#5A655E]">
@@ -358,13 +509,13 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
                         onClick={() => openEditModal(w)}
-                        title="Ubah kantong"
-                        aria-label="Ubah kantong"
-                        className="min-w-[34px] min-h-[34px] rounded-xl bg-[#F6F7F4] hover:bg-[#EFEFE9] text-[#5A655E] hover:text-[#141916] flex items-center justify-center transition-colors cursor-pointer"
+                        title="Ubah nama, tipe, ikon, atau warna"
+                        aria-label={`Ubah kantong ${w.name}`}
+                        className="min-w-[36px] min-h-[36px] rounded-xl bg-[#F6F7F4] hover:bg-[#EFEFE9] text-[#5A655E] hover:text-[#141916] flex items-center justify-center transition-colors cursor-pointer"
                       >
                         <PencilSimple size={15} />
                       </button>
@@ -372,10 +523,10 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
                         <button
                           type="button"
                           disabled={isPending}
-                          onClick={() => handleArchiveWallet(w.id)}
+                          onClick={() => setArchivingWallet(w)}
                           title="Arsipkan kantong"
-                          aria-label="Arsipkan kantong"
-                          className="min-w-[34px] min-h-[34px] rounded-xl bg-[#F6F7F4] hover:bg-[#C83E37]/10 text-[#5A655E] hover:text-[#C83E37] flex items-center justify-center transition-colors cursor-pointer"
+                          aria-label={`Arsipkan kantong ${w.name}`}
+                          className="min-w-[36px] min-h-[36px] rounded-xl bg-[#F6F7F4] hover:bg-[#C83E37]/10 text-[#5A655E] hover:text-[#C83E37] flex items-center justify-center transition-colors cursor-pointer"
                         >
                           <Archive size={15} />
                         </button>
@@ -383,11 +534,47 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
                     </div>
                   </div>
 
-                  <div className="mt-5">
-                    <p className="text-xs text-[#5A655E]">Saldo Saat Ini</p>
-                    <p className="mt-0.5 font-mono text-2xl font-semibold tracking-tight text-[#141916] tabular-nums">
-                      {formatIDR(w.balance)}
-                    </p>
+                  <div className="mt-5 flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                      <p className="text-xs text-[#5A655E]">Saldo Saat Ini</p>
+                      <p className="mt-0.5 font-mono text-2xl font-semibold tracking-tight text-[#141916] tabular-nums">
+                        {formatIDR(w.balance)}
+                      </p>
+                      {w.initial_balance > 0 && (
+                        <p className="mt-1 text-[11px] text-[#768079]">
+                          Saldo awal:{" "}
+                          <span className="font-mono font-medium text-[#5A655E] tabular-nums">
+                            {formatIDR(w.initial_balance)}
+                          </span>
+                        </p>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => openAdjustModal(w)}
+                      className={`min-h-[40px] rounded-xl px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                        needsInitialSetup
+                          ? "bg-[#E6F4EF] hover:bg-[#D5ECE4] text-[#0D6E52] border border-[#0D6E52]/25"
+                          : "bg-[#F6F7F4] hover:bg-[#EFEFE9] text-[#141916] border border-[#141916]/[0.08]"
+                      }`}
+                    >
+                      {needsInitialSetup ? (
+                        <>
+                          <Coins size={15} weight="duotone" />
+                          <span>Atur Saldo Awal</span>
+                        </>
+                      ) : (
+                        <>
+                          <SlidersHorizontal
+                            size={15}
+                            weight="duotone"
+                            className="text-[#0D6E52]"
+                          />
+                          <span>Sesuaikan Saldo</span>
+                        </>
+                      )}
+                    </button>
                   </div>
                 </div>
 
@@ -413,6 +600,272 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
           })}
         </div>
       )}
+
+      {/* Adjust / Initial Balance Modal */}
+      <ModalSheet
+        open={Boolean(adjustingWallet)}
+        onClose={() => setAdjustingWallet(null)}
+        title={
+          adjustingWallet
+            ? `Atur Saldo · ${adjustingWallet.name}`
+            : "Atur & Sesuaikan Saldo"
+        }
+        subtitle="Tetapkan saldo awal atau samakan saldo dengan kondisi nyata rekening/dompet Anda."
+      >
+        {adjustingWallet && (
+          <form onSubmit={handleAdjustBalanceSubmit} className="space-y-4">
+            {errorMsg && (
+              <div
+                role="alert"
+                className="rounded-xl bg-[#C83E37]/10 border border-[#C83E37]/25 px-3.5 py-2.5 text-xs text-[#C83E37] flex items-center gap-2"
+              >
+                <WarningCircle size={16} weight="fill" className="shrink-0" />
+                <span>{errorMsg}</span>
+              </div>
+            )}
+
+            {/* Mode Switcher Tabs */}
+            <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#EFEFE9] p-1">
+              <button
+                type="button"
+                onClick={() => handleSwitchAdjustMode("initial")}
+                className={`min-h-[40px] rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-[background-color,color] duration-150 cursor-pointer ${
+                  adjustMode === "initial"
+                    ? "bg-white text-[#0D6E52] shadow-[0_1px_2px_rgba(20,25,22,0.06)]"
+                    : "text-[#5A655E] hover:text-[#141916]"
+                }`}
+              >
+                <Coins size={15} weight="duotone" />
+                <span>Atur Saldo Awal</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSwitchAdjustMode("adjust")}
+                className={`min-h-[40px] rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-[background-color,color] duration-150 cursor-pointer ${
+                  adjustMode === "adjust"
+                    ? "bg-white text-[#0D6E52] shadow-[0_1px_2px_rgba(20,25,22,0.06)]"
+                    : "text-[#5A655E] hover:text-[#141916]"
+                }`}
+              >
+                <SlidersHorizontal size={15} weight="duotone" />
+                <span>Sesuaikan Saldo</span>
+              </button>
+            </div>
+
+            {/* Mode Helper Description */}
+            <div className="rounded-xl bg-[#F6F7F4] border border-[#141916]/[0.07] px-3.5 py-2.5 text-xs text-[#5A655E] leading-relaxed">
+              {adjustMode === "initial" ? (
+                <span>
+                  Tetapkan saldo mula-mula kantong{" "}
+                  <strong className="text-[#141916]">
+                    {adjustingWallet.name}
+                  </strong>{" "}
+                  tanpa mencatatnya sebagai pemasukan bulanan. Seluruh transaksi
+                  yang sudah tercatat tetap terjaga.
+                </span>
+              ) : (
+                <span>
+                  Masukkan saldo nyata di rekening/dompet{" "}
+                  <strong className="text-[#141916]">
+                    {adjustingWallet.name}
+                  </strong>{" "}
+                  saat ini. Sistem otomatis menghitung selisih dari saldo
+                  tercatat.
+                </span>
+              )}
+            </div>
+
+            {/* Calculator Input */}
+            <AmountCalculator
+              key={`adjust-wallet-calc-${modalKey}`}
+              value={adjustTargetAmount}
+              onChange={setAdjustTargetAmount}
+              label={
+                adjustMode === "initial"
+                  ? "Nominal Saldo Awal (Rp)"
+                  : "Saldo Aktual Saat Ini (Rp)"
+              }
+              defaultOpenKeypad={false}
+            />
+
+            {/* Live Balance Comparison Preview */}
+            <div className="rounded-xl bg-[#F6F7F4] border border-[#141916]/[0.07] p-3.5 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[#5A655E]">Saldo tercatat sekarang</span>
+                <span className="font-mono font-medium text-[#141916] tabular-nums">
+                  {formatIDR(adjustingWallet.balance)}
+                </span>
+              </div>
+
+              {adjustMode === "initial" && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#5A655E]">Saldo awal sebelumnya</span>
+                  <span className="font-mono font-medium text-[#5A655E] tabular-nums">
+                    {formatIDR(adjustingWallet.initial_balance)}
+                  </span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#141916]/[0.07]">
+                <span className="font-medium text-[#141916]">
+                  {adjustMode === "initial"
+                    ? "Saldo akhir setelah disimpan"
+                    : "Selisih penyesuaian"}
+                </span>
+
+                {adjustMode === "initial" ? (
+                  <span className="font-mono font-semibold text-[#0D6E52] tabular-nums">
+                    {formatIDR(projectedBalanceAfterInitial)}
+                  </span>
+                ) : (
+                  <span
+                    className={`font-mono font-semibold tabular-nums ${
+                      adjustDelta > 0
+                        ? "text-[#0D6E52]"
+                        : adjustDelta < 0
+                        ? "text-[#C83E37]"
+                        : "text-[#5A655E]"
+                    }`}
+                  >
+                    {adjustDelta === 0
+                      ? "Tidak berubah (Rp 0)"
+                      : `${adjustDelta > 0 ? "+" : "-"}${formatIDR(
+                          Math.abs(adjustDelta)
+                        )}`}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Recording Mode Options (only when in Adjust mode & delta !== 0) */}
+            {adjustMode === "adjust" && adjustDelta !== 0 && (
+              <div className="space-y-2.5">
+                <span className="text-xs font-medium text-[#141916] block">
+                  Cara Pencatatan Selisih
+                </span>
+
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => setAdjustRecordAsTx(false)}
+                    className={`w-full rounded-xl p-3 text-left border transition-colors cursor-pointer ${
+                      !adjustRecordAsTx
+                        ? "bg-[#E6F4EF]/70 border-[#0D6E52]/35"
+                        : "bg-[#F6F7F4] border-[#141916]/[0.07] hover:bg-[#EFEFE9]"
+                    }`}
+                  >
+                    <p className="text-xs font-semibold text-[#141916]">
+                      Sesuaikan saldo langsung (tanpa transaksi)
+                    </p>
+                    <p className="text-[11px] text-[#5A655E] mt-0.5">
+                      Saldo kantong langsung diperbarui tanpa mengubah grafik
+                      pemasukan/pengeluaran bulanan.
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setAdjustRecordAsTx(true)}
+                    className={`w-full rounded-xl p-3 text-left border transition-colors cursor-pointer ${
+                      adjustRecordAsTx
+                        ? "bg-[#E6F4EF]/70 border-[#0D6E52]/35"
+                        : "bg-[#F6F7F4] border-[#141916]/[0.07] hover:bg-[#EFEFE9]"
+                    }`}
+                  >
+                    <p className="text-xs font-semibold text-[#141916]">
+                      Catat selisih sebagai{" "}
+                      {adjustDelta > 0 ? "pemasukan" : "pengeluaran"} penyesuaian
+                    </p>
+                    <p className="text-[11px] text-[#5A655E] mt-0.5">
+                      Selisih{" "}
+                      <span className="font-mono font-medium tabular-nums">
+                        {formatIDR(Math.abs(adjustDelta))}
+                      </span>{" "}
+                      akan muncul di riwayat transaksi dan laporan bulanan.
+                    </p>
+                  </button>
+                </div>
+
+                {adjustRecordAsTx && (
+                  <div className="rounded-xl bg-[#F6F7F4] border border-[#141916]/[0.08] p-3.5 space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="flex flex-col gap-1">
+                        <label
+                          htmlFor="adj-date"
+                          className="text-xs font-medium text-[#141916]"
+                        >
+                          Tanggal
+                        </label>
+                        <input
+                          id="adj-date"
+                          type="date"
+                          value={adjustDate}
+                          onChange={(e) => setAdjustDate(e.target.value)}
+                          className="min-h-[42px] w-full rounded-lg bg-white px-3 py-1.5 text-xs font-mono text-[#141916] ring-1 ring-[#141916]/12 tabular-nums"
+                        />
+                      </div>
+
+                      <div className="flex flex-col gap-1">
+                        <label
+                          htmlFor="adj-cat"
+                          className="text-xs font-medium text-[#141916]"
+                        >
+                          Kategori ({adjustDelta > 0 ? "Pemasukan" : "Pengeluaran"})
+                        </label>
+                        <select
+                          id="adj-cat"
+                          value={selectedAdjustCategoryId}
+                          onChange={(e) => setAdjustCategoryId(e.target.value)}
+                          className="min-h-[42px] w-full rounded-lg bg-white px-3 py-1.5 text-xs text-[#141916] ring-1 ring-[#141916]/12"
+                        >
+                          {adjustCategories.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-1">
+                      <label
+                        htmlFor="adj-note"
+                        className="text-xs font-medium text-[#141916]"
+                      >
+                        Catatan (opsional)
+                      </label>
+                      <input
+                        id="adj-note"
+                        type="text"
+                        value={adjustNote}
+                        onChange={(e) => setAdjustNote(e.target.value)}
+                        placeholder={`Penyesuaian saldo · ${adjustingWallet.name}`}
+                        className="min-h-[42px] w-full rounded-lg bg-white px-3 py-1.5 text-xs text-[#141916] ring-1 ring-[#141916]/12"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={isPending}
+              className="min-h-[44px] w-full rounded-lg bg-[#0D6E52] hover:bg-[#095740] disabled:opacity-50 text-white px-5 py-2.5 text-sm font-semibold flex items-center justify-center gap-2 transition-[background-color,transform,opacity] duration-150 cursor-pointer"
+            >
+              <Check size={17} weight="bold" />
+              <span>
+                {isPending
+                  ? "Menyimpan..."
+                  : adjustMode === "initial"
+                  ? `Simpan Saldo Awal ${formatIDR(adjustTargetAmount)}`
+                  : `Simpan Saldo ${formatIDR(adjustTargetAmount)}`}
+              </span>
+            </button>
+          </form>
+        )}
+      </ModalSheet>
 
       {/* Create New Wallet Modal */}
       <ModalSheet
@@ -496,13 +949,19 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
             </div>
           </div>
 
-          <AmountCalculator
-            key={`create-wallet-calc-${modalKey}`}
-            value={initialBalance}
-            onChange={setInitialBalance}
-            label="Saldo Awal Kantong (Rp)"
-            defaultOpenKeypad={false}
-          />
+          <div className="space-y-1">
+            <AmountCalculator
+              key={`create-wallet-calc-${modalKey}`}
+              value={initialBalance}
+              onChange={setInitialBalance}
+              label="Saldo Awal Kantong (Rp)"
+              defaultOpenKeypad={false}
+            />
+            <p className="text-[11px] text-[#768079] px-1">
+              Saldo awal tidak dihitung sebagai pemasukan bulanan dan tetap bisa
+              disesuaikan kapan saja.
+            </p>
+          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="flex flex-col gap-1.5">
@@ -571,6 +1030,29 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
             <div className="rounded-xl bg-[#C83E37]/10 border border-[#C83E37]/25 px-3.5 py-2.5 text-xs text-[#C83E37] flex items-center gap-2">
               <WarningCircle size={16} weight="fill" />
               <span>{errorMsg}</span>
+            </div>
+          )}
+
+          {editingWallet && (
+            <div className="rounded-xl bg-[#F6F7F4] border border-[#141916]/[0.07] p-3.5 flex items-center justify-between gap-3">
+              <div>
+                <p className="text-[11px] text-[#5A655E]">Saldo Saat Ini</p>
+                <p className="font-mono text-base font-semibold text-[#141916] tabular-nums">
+                  {formatIDR(editingWallet.balance)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = editingWallet;
+                  setEditingWallet(null);
+                  openAdjustModal(target);
+                }}
+                className="min-h-[38px] rounded-lg bg-white hover:bg-[#E6F4EF] text-[#0D6E52] border border-[#0D6E52]/25 px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <SlidersHorizontal size={14} weight="duotone" />
+                <span>Atur / Sesuaikan Saldo</span>
+              </button>
             </div>
           )}
 
@@ -773,6 +1255,37 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
           </button>
         </form>
       </ModalSheet>
+
+      {/* Confirm Archive Wallet Dialog */}
+      <ConfirmDialog
+        open={Boolean(archivingWallet)}
+        onClose={() => setArchivingWallet(null)}
+        onConfirm={handleConfirmArchiveWallet}
+        title="Arsipkan Kantong Ini?"
+        description="Kantong akan disembunyikan dari daftar kantong aktif dan pilihan transaksi baru."
+        variant="warning"
+        confirmLabel="Ya, Arsipkan Kantong"
+        isPending={isPending}
+        detailItems={
+          archivingWallet
+            ? [
+                { label: "Nama kantong", value: archivingWallet.name },
+                {
+                  label: "Tipe",
+                  value:
+                    WALLET_TYPES.find((t) => t.value === archivingWallet.type)
+                      ?.label ?? archivingWallet.type,
+                },
+                {
+                  label: "Saldo saat ini",
+                  value: formatIDR(archivingWallet.balance),
+                  mono: true,
+                },
+              ]
+            : undefined
+        }
+        warningNote="Riwayat transaksi lama tetap aman di laporan, namun saldo kantong ini tidak lagi dihitung pada total saldo aktif."
+      />
     </div>
   );
 }

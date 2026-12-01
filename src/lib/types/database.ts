@@ -66,6 +66,8 @@ export interface Wallet {
   name: string;
   type: WalletType;
   balance: number;
+  initial_balance: number;
+  balance_updated_at: string | null;
   color: string;
   icon: string;
   is_archived: boolean;

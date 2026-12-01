@@ -13,6 +13,7 @@ import {
 } from "@phosphor-icons/react";
 import { BezelCard } from "@/components/ui/bezel-card";
 import { CategoryIcon } from "@/components/ui/category-icon";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   EmptyState,
   ErrorBanner,
@@ -47,6 +48,7 @@ const ReportDownloadModal = dynamic(
   { ssr: false }
 );
 import {
+  formatDateID,
   formatIDR,
   formatRelativeDateHeading,
 } from "@/lib/format";
@@ -69,6 +71,8 @@ export function TransactionsClient({
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [reportModalOpen, setReportModalOpen] = useState(false);
   const [previewReceiptTx, setPreviewReceiptTx] =
+    useState<TransactionWithRelations | null>(null);
+  const [deletingTx, setDeletingTx] =
     useState<TransactionWithRelations | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -147,14 +151,18 @@ export function TransactionsClient({
     return { income, expense, net: income - expense };
   }, [filtered]);
 
-  function handleDelete(id: string) {
+  function handleConfirmDelete() {
+    if (!deletingTx) return;
+    const targetId = deletingTx.id;
     setErrorMessage(null);
     startTransition(async () => {
-      const res = await deleteTransactionAction(id);
+      const res = await deleteTransactionAction(targetId);
       if (!res.ok) {
         setErrorMessage(res.error);
+        setDeletingTx(null);
         return;
       }
+      setDeletingTx(null);
       router.refresh();
     });
   }
@@ -471,7 +479,7 @@ export function TransactionsClient({
                         <button
                           type="button"
                           disabled={isPending}
-                          onClick={() => handleDelete(tx.id)}
+                          onClick={() => setDeletingTx(tx)}
                           title="Hapus transaksi & kembalikan saldo"
                           aria-label="Hapus transaksi"
                           className="min-w-[34px] min-h-[34px] rounded-xl bg-[#F6F7F4] hover:bg-[#C83E37]/10 text-[#5A655E] hover:text-[#C83E37] flex items-center justify-center transition-colors cursor-pointer"
@@ -523,6 +531,60 @@ export function TransactionsClient({
           onClose={() => setPreviewReceiptTx(null)}
         />
       )}
+
+      <ConfirmDialog
+        open={Boolean(deletingTx)}
+        onClose={() => setDeletingTx(null)}
+        onConfirm={handleConfirmDelete}
+        title="Hapus Transaksi Ini?"
+        description="Tindakan ini akan menghapus catatan transaksi secara permanen."
+        confirmLabel="Ya, Hapus Transaksi"
+        isPending={isPending}
+        detailItems={
+          deletingTx
+            ? [
+                {
+                  label: "Keterangan",
+                  value:
+                    deletingTx.note ||
+                    deletingTx.category_name ||
+                    "Transaksi",
+                },
+                {
+                  label: "Nominal",
+                  value:
+                    deletingTx.type === "income"
+                      ? `+${formatIDR(deletingTx.amount)}`
+                      : deletingTx.type === "expense"
+                      ? `-${formatIDR(deletingTx.amount)}`
+                      : formatIDR(deletingTx.amount),
+                  mono: true,
+                  tone:
+                    deletingTx.type === "income"
+                      ? "positive"
+                      : deletingTx.type === "expense"
+                      ? "danger"
+                      : "default",
+                },
+                {
+                  label: "Kantong",
+                  value: deletingTx.destination_wallet_name
+                    ? `${deletingTx.wallet_name} → ${deletingTx.destination_wallet_name}`
+                    : deletingTx.wallet_name,
+                },
+                {
+                  label: "Tanggal",
+                  value: formatDateID(deletingTx.occurred_at),
+                },
+              ]
+            : undefined
+        }
+        warningNote={
+          deletingTx?.receipt_path
+            ? "Saldo kantong akan otomatis dikembalikan dan foto nota yang terlampir akan ikut terhapus permanen."
+            : "Saldo kantong terkait akan otomatis dikembalikan seperti sebelum transaksi ini dicatat."
+        }
+      />
     </div>
   );
 }

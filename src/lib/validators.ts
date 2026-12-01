@@ -90,6 +90,31 @@ export const updateWalletSchema = z.object({
   icon: z.string().min(1).max(40),
 });
 
+export const adjustWalletBalanceSchema = z
+  .object({
+    spaceId: z.string().min(1, "Ruang wajib dipilih"),
+    walletId: z.string().min(1, "ID kantong wajib diisi"),
+    mode: z.enum(["initial", "adjust"]),
+    targetAmount: z
+      .number()
+      .int("Nominal saldo harus bilangan bulat")
+      .min(0, "Saldo tidak boleh negatif")
+      .max(1_000_000_000_000, "Nominal saldo melebihi batas"),
+    recordAsTransaction: z.boolean().default(false),
+    categoryId: z.string().nullable().optional(),
+    occurredAt: dateStringSchema.optional(),
+    note: z.string().trim().max(200, "Catatan maksimal 200 karakter").optional(),
+  })
+  .superRefine((val, ctx) => {
+    if (val.mode === "adjust" && val.recordAsTransaction && !val.occurredAt) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Tanggal wajib diisi jika dicatat sebagai transaksi",
+        path: ["occurredAt"],
+      });
+    }
+  });
+
 export const transferWalletSchema = z
   .object({
     spaceId: z.string().min(1, "Ruang wajib dipilih"),
