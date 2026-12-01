@@ -9,17 +9,31 @@ import {
   Camera,
   Check,
   Plus,
+  ShieldCheck,
+  Sparkle,
   Trash,
   WarningCircle,
 } from "@phosphor-icons/react";
 import { AmountCalculator } from "@/components/calculator/amount-calculator";
 import { CategoryIcon, AVAILABLE_ICONS } from "@/components/ui/category-icon";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { createTransactionAction } from "@/actions/transactions";
+import {
+  createTransactionAction,
+  updateTransactionAction,
+} from "@/actions/transactions";
 import { createCategoryAction } from "@/actions/categories";
-import { uploadReceiptToSupabase } from "@/lib/supabase/receipts";
+import {
+  createReceiptSignedUrl,
+  uploadReceiptToSupabase,
+} from "@/lib/supabase/receipts";
 import { formatIDR, getTodayISO } from "@/lib/format";
-import type { Category, TransactionType, Wallet } from "@/lib/types/database";
+import type {
+  Category,
+  ExpenseNature,
+  TransactionType,
+  TransactionWithRelations,
+  Wallet,
+} from "@/lib/types/database";
 
 const CATEGORY_COLORS = [
   "#0D6E52",
@@ -37,42 +51,69 @@ export function TransactionForm({
   wallets,
   categories,
   defaultType = "expense",
+  initialTransaction = null,
   onSuccess,
 }: {
   spaceId: string;
   wallets: Wallet[];
   categories: Category[];
   defaultType?: TransactionType;
+  initialTransaction?: TransactionWithRelations | null;
   onSuccess?: () => void;
 }) {
+  const isEditMode = Boolean(initialTransaction);
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [type, setType] = useState<TransactionType>(defaultType);
-  const [amount, setAmount] = useState<number>(0);
-  const [walletId, setWalletId] = useState<string>(wallets[0]?.id ?? "");
+  const initialType: TransactionType = initialTransaction?.type ?? defaultType;
+  const [type, setType] = useState<TransactionType>(initialType);
+  const [amount, setAmount] = useState<number>(initialTransaction?.amount ?? 0);
+  const [walletId, setWalletId] = useState<string>(
+    initialTransaction?.wallet_id ?? wallets[0]?.id ?? ""
+  );
   const [destinationWalletId, setDestinationWalletId] = useState<string>(
-    wallets[1]?.id ?? wallets[0]?.id ?? ""
+    initialTransaction?.destination_wallet_id ??
+      wallets[1]?.id ??
+      wallets[0]?.id ??
+      ""
   );
 
   const filteredCategories = categories.filter((c) =>
     type === "income" ? c.type === "income" : c.type === "expense"
   );
 
-  const [categoryId, setCategoryId] = useState<string>(
-    filteredCategories[0]?.id ?? ""
+  const initialCatId =
+    initialTransaction?.category_id ?? filteredCategories[0]?.id ?? "";
+  const [categoryId, setCategoryId] = useState<string>(initialCatId);
+
+  const initialCategoryObj = categories.find((c) => c.id === initialCatId);
+  const [expenseNature, setExpenseNature] = useState<ExpenseNature>(
+    initialTransaction?.expense_nature ??
+      initialCategoryObj?.expense_nature ??
+      "need"
   );
-  const [occurredAt, setOccurredAt] = useState<string>(getTodayISO());
-  const [note, setNote] = useState<string>("");
+
+  const [occurredAt, setOccurredAt] = useState<string>(
+    initialTransaction?.occurred_at.slice(0, 10) ?? getTodayISO()
+  );
+  const [note, setNote] = useState<string>(initialTransaction?.note ?? "");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Optional receipt photo & note
+  // Existing receipt state (for edit mode) + newly picked file
+  const [existingReceiptPath, setExistingReceiptPath] = useState<string | null>(
+    initialTransaction?.receipt_path ?? null
+  );
+  const [existingReceiptSignedUrl, setExistingReceiptSignedUrl] = useState<
+    string | null
+  >(null);
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [receiptPreviewUrl, setReceiptPreviewUrl] = useState<string | null>(
     null
   );
-  const [receiptNote, setReceiptNote] = useState<string>("");
+  const [receiptNote, setReceiptNote] = useState<string>(
+    initialTransaction?.receipt_note ?? ""
+  );
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
   const [confirmRemoveReceiptOpen, setConfirmRemoveReceiptOpen] =
     useState(false);
@@ -82,6 +123,25 @@ export function TransactionForm({
   const [newCatName, setNewCatName] = useState("");
   const [newCatIcon, setNewCatIcon] = useState("Tag");
   const [newCatColor, setNewCatColor] = useState("#0D6E52");
+  const [newCatNature, setNewCatNature] = useState<ExpenseNature>("need");
+
+  useEffect(() => {
+    let active = true;
+    if (!existingReceiptPath) {
+      setExistingReceiptSignedUrl(null);
+      return;
+    }
+    createReceiptSignedUrl(existingReceiptPath, 1800)
+      .then((url) => {
+        if (active) setExistingReceiptSignedUrl(url);
+      })
+      .catch(() => {
+        if (active) setExistingReceiptSignedUrl(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [existingReceiptPath]);
 
   useEffect(() => {
     return () => {
@@ -90,6 +150,14 @@ export function TransactionForm({
       }
     };
   }, [receiptPreviewUrl]);
+
+  const activeCategoryObj = categories.find(
+    (c) => c.id === (categoryId || filteredCategories[0]?.id)
+  );
+  const isOverridingCategoryNature =
+    type === "expense" &&
+    activeCategoryObj !== undefined &&
+    activeCategoryObj.expense_nature !== expenseNature;
 
   function handleSelectReceiptFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -115,6 +183,8 @@ export function TransactionForm({
     }
     setReceiptFile(null);
     setReceiptPreviewUrl(null);
+    setExistingReceiptPath(null);
+    setExistingReceiptSignedUrl(null);
     setReceiptNote("");
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
@@ -127,6 +197,16 @@ export function TransactionForm({
     if (nextType !== "transfer") {
       const firstCat = categories.find((c) => c.type === nextType);
       setCategoryId(firstCat?.id ?? "");
+      if (nextType === "expense") {
+        setExpenseNature(firstCat?.expense_nature ?? "need");
+      }
+    }
+  }
+
+  function handleSelectCategory(cat: Category) {
+    setCategoryId(cat.id);
+    if (type === "expense") {
+      setExpenseNature(cat.expense_nature);
     }
   }
 
@@ -141,6 +221,7 @@ export function TransactionForm({
         type: type === "income" ? "income" : "expense",
         icon: newCatIcon,
         color: newCatColor,
+        expenseNature: type === "expense" ? newCatNature : "need",
       });
 
       if (!res.ok) {
@@ -149,7 +230,11 @@ export function TransactionForm({
       }
 
       setCategoryId(res.data.categoryId);
+      if (type === "expense") {
+        setExpenseNature(newCatNature);
+      }
       setNewCatName("");
+      setNewCatNature("need");
       setShowNewCat(false);
       router.refresh();
     });
@@ -165,7 +250,7 @@ export function TransactionForm({
         : categoryId || filteredCategories[0]?.id || null;
 
     startTransition(async () => {
-      let uploadedPath: string | null = null;
+      let finalReceiptPath: string | null = existingReceiptPath;
 
       if (receiptFile) {
         setUploadingReceipt(true);
@@ -180,25 +265,54 @@ export function TransactionForm({
           setErrorMsg(uploadRes.error);
           return;
         }
-        uploadedPath = uploadRes.path;
+        finalReceiptPath = uploadRes.path;
       }
 
-      const res = await createTransactionAction({
-        spaceId,
-        type,
-        walletId,
-        destinationWalletId: type === "transfer" ? destinationWalletId : null,
-        categoryId: activeCatId,
-        amount,
-        occurredAt,
-        note,
-        receiptPath: uploadedPath,
-        receiptNote: receiptNote.trim() || null,
-      });
+      const finalReceiptNote = finalReceiptPath
+        ? receiptNote.trim() || null
+        : null;
 
-      if (!res.ok) {
-        setErrorMsg(res.error);
-        return;
+      if (initialTransaction) {
+        const res = await updateTransactionAction({
+          id: initialTransaction.id,
+          spaceId,
+          type,
+          walletId,
+          destinationWalletId:
+            type === "transfer" ? destinationWalletId : null,
+          categoryId: activeCatId,
+          amount,
+          occurredAt,
+          note,
+          receiptPath: finalReceiptPath,
+          receiptNote: finalReceiptNote,
+          expenseNature: type === "expense" ? expenseNature : null,
+        });
+
+        if (!res.ok) {
+          setErrorMsg(res.error);
+          return;
+        }
+      } else {
+        const res = await createTransactionAction({
+          spaceId,
+          type,
+          walletId,
+          destinationWalletId:
+            type === "transfer" ? destinationWalletId : null,
+          categoryId: activeCatId,
+          amount,
+          occurredAt,
+          note,
+          receiptPath: finalReceiptPath,
+          receiptNote: finalReceiptNote,
+          expenseNature: type === "expense" ? expenseNature : null,
+        });
+
+        if (!res.ok) {
+          setErrorMsg(res.error);
+          return;
+        }
       }
 
       router.refresh();
@@ -207,6 +321,8 @@ export function TransactionForm({
   }
 
   const isBusy = isPending || uploadingReceipt;
+  const hasAnyReceipt = Boolean(receiptFile || existingReceiptPath);
+  const activePreviewImageUrl = receiptPreviewUrl ?? existingReceiptSignedUrl;
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4" noValidate>
@@ -264,6 +380,13 @@ export function TransactionForm({
         </button>
       </div>
 
+      {isEditMode && (
+        <div className="rounded-xl bg-[#E6F4EF]/70 border border-[#0D6E52]/20 px-3.5 py-2 text-[11px] text-[#0D6E52] leading-relaxed">
+          Perubahan nominal, kantong, atau tipe transaksi akan otomatis
+          menghitung ulang saldo kantong secara atomik.
+        </div>
+      )}
+
       {errorMsg && (
         <div
           role="alert"
@@ -276,8 +399,10 @@ export function TransactionForm({
 
       {/* Built-in Calculator Amount Input */}
       <AmountCalculator
+        key={initialTransaction ? `edit-tx-${initialTransaction.id}` : "new-tx"}
         value={amount}
         onChange={setAmount}
+        defaultOpenKeypad={!isEditMode}
         label={
           type === "expense"
             ? "Nominal pengeluaran"
@@ -377,6 +502,39 @@ export function TransactionForm({
                   ))}
                 </select>
               </div>
+
+              {type === "expense" && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium text-[#5A655E]">
+                    Bawaan sifat kategori:
+                  </span>
+                  <div className="inline-flex rounded-lg bg-[#EFEFE9] p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setNewCatNature("need")}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                        newCatNature === "need"
+                          ? "bg-white text-[#0D6E52]"
+                          : "text-[#5A655E]"
+                      }`}
+                    >
+                      Kebutuhan
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNewCatNature("want")}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                        newCatNature === "want"
+                          ? "bg-white text-[#C4781A]"
+                          : "text-[#5A655E]"
+                      }`}
+                    >
+                      Keinginan
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
                   {CATEGORY_COLORS.map((col) => (
@@ -414,7 +572,7 @@ export function TransactionForm({
                 <button
                   key={cat.id}
                   type="button"
-                  onClick={() => setCategoryId(cat.id)}
+                  onClick={() => handleSelectCategory(cat)}
                   className={`min-h-[40px] rounded-lg px-2.5 py-2 text-left flex items-center gap-2 transition-colors duration-150 cursor-pointer ${
                     selected
                       ? "bg-[#E6F4EF] text-[#0D6E52] border border-[#0D6E52]/30"
@@ -436,6 +594,49 @@ export function TransactionForm({
                 </button>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {/* Needs vs Wants Toggle (Hybrid: follows category default, 1-click override) */}
+      {type === "expense" && (
+        <div className="rounded-xl bg-[#F6F7F4] p-3 border border-[#141916]/[0.08] space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-[#141916]">
+              Pemetaan pengeluaran
+            </span>
+            <span className="text-[11px] text-[#768079]">
+              {isOverridingCategoryNature
+                ? "Diubah khusus transaksi ini"
+                : "Mengikuti bawaan kategori"}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setExpenseNature("need")}
+              className={`min-h-[40px] rounded-lg px-3 py-2 text-xs font-semibold flex items-center justify-center gap-1.5 border transition-colors cursor-pointer ${
+                expenseNature === "need"
+                  ? "bg-[#E6F4EF] text-[#0D6E52] border-[#0D6E52]/35"
+                  : "bg-white text-[#5A655E] border-[#141916]/[0.08] hover:text-[#141916]"
+              }`}
+            >
+              <ShieldCheck size={15} weight="duotone" />
+              <span>Kebutuhan</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setExpenseNature("want")}
+              className={`min-h-[40px] rounded-lg px-3 py-2 text-xs font-semibold flex items-center justify-center gap-1.5 border transition-colors cursor-pointer ${
+                expenseNature === "want"
+                  ? "bg-[#C4781A]/15 text-[#9C5C0E] border-[#C4781A]/35"
+                  : "bg-white text-[#5A655E] border-[#141916]/[0.08] hover:text-[#141916]"
+              }`}
+            >
+              <Sparkle size={15} weight="duotone" />
+              <span>Keinginan</span>
+            </button>
           </div>
         </div>
       )}
@@ -497,7 +698,7 @@ export function TransactionForm({
             className="sr-only"
           />
 
-          {!receiptFile && (
+          {!hasAnyReceipt && (
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
@@ -509,22 +710,32 @@ export function TransactionForm({
           )}
         </div>
 
-        {receiptFile && receiptPreviewUrl && (
+        {hasAnyReceipt && (
           <div className="space-y-2.5">
             <div className="rounded-lg bg-white p-2.5 border border-[#141916]/[0.08] flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={receiptPreviewUrl}
-                  alt="Pratinjau foto nota"
-                  className="w-12 h-12 rounded-md object-cover border border-[#141916]/[0.08] shrink-0"
-                />
+                {activePreviewImageUrl ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={activePreviewImageUrl}
+                    alt="Pratinjau foto nota"
+                    className="w-12 h-12 rounded-md object-cover border border-[#141916]/[0.08] shrink-0"
+                  />
+                ) : (
+                  <div className="w-12 h-12 rounded-md bg-[#E6F4EF] text-[#0D6E52] flex items-center justify-center shrink-0">
+                    <Camera size={18} weight="duotone" />
+                  </div>
+                )}
                 <div className="min-w-0">
                   <p className="text-xs font-medium text-[#141916] truncate">
-                    {receiptFile.name}
+                    {receiptFile
+                      ? receiptFile.name
+                      : "Foto nota tersimpan"}
                   </p>
                   <p className="text-[11px] font-mono text-[#768079] tabular-nums">
-                    {(receiptFile.size / 1024).toFixed(0)} KB · Siap diunggah
+                    {receiptFile
+                      ? `${(receiptFile.size / 1024).toFixed(0)} KB · Siap diunggah`
+                      : "Terlampir di transaksi ini"}
                   </p>
                 </div>
               </div>
@@ -579,6 +790,8 @@ export function TransactionForm({
             ? "Mengunggah foto nota..."
             : isPending
             ? "Menyimpan..."
+            : isEditMode
+            ? `Simpan perubahan ${amount > 0 ? formatIDR(amount) : ""}`
             : `Simpan ${
                 type === "expense"
                   ? "pengeluaran"
@@ -588,6 +801,7 @@ export function TransactionForm({
               } ${amount > 0 ? formatIDR(amount) : ""}`}
         </span>
       </button>
+
       <ConfirmDialog
         open={confirmRemoveReceiptOpen}
         onClose={() => setConfirmRemoveReceiptOpen(false)}
@@ -596,7 +810,7 @@ export function TransactionForm({
           setConfirmRemoveReceiptOpen(false);
         }}
         title="Hapus Lampiran Foto Nota?"
-        description="Foto nota dan keterangan bukti yang sudah dipilih akan dilepas dari transaksi ini."
+        description="Foto nota dan keterangan bukti akan dilepas dari transaksi ini."
         confirmLabel="Ya, Hapus Foto"
         detailItems={
           receiptFile
@@ -608,6 +822,13 @@ export function TransactionForm({
                   mono: true,
                 },
               ]
+            : existingReceiptPath
+            ? [{ label: "Status", value: "Foto nota tersimpan di server" }]
+            : undefined
+        }
+        warningNote={
+          isEditMode && existingReceiptPath && !receiptFile
+            ? "File foto nota akan dihapus permanen setelah Anda menekan tombol Simpan perubahan."
             : undefined
         }
       />

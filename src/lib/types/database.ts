@@ -3,6 +3,7 @@ export type SpaceRole = "owner" | "admin" | "member";
 export type WalletType = "cash" | "bank" | "ewallet" | "savings" | "investment";
 export type TransactionType = "income" | "expense" | "transfer";
 export type CategoryType = "income" | "expense";
+export type ExpenseNature = "need" | "want";
 export type SplitMethod = "equal" | "exact" | "percentage";
 export type SplitStatus = "open" | "settled";
 
@@ -82,6 +83,7 @@ export interface Category {
   type: CategoryType;
   icon: string;
   color: string;
+  expense_nature: ExpenseNature;
   is_active: boolean;
   created_at: string;
 }
@@ -98,6 +100,7 @@ export interface Transaction {
   occurred_at: string;
   receipt_path: string | null;
   receipt_note: string | null;
+  expense_nature: ExpenseNature | null;
   created_by: string;
   created_at: string;
 }
@@ -187,9 +190,37 @@ export interface CategorySpendPoint {
   name: string;
   color: string;
   icon: string;
+  expense_nature: ExpenseNature;
   amount: number;
   percentage: number;
   transaction_count: number;
+}
+
+export interface NeedsWantsBreakdown {
+  needsAmount: number;
+  wantsAmount: number;
+  needsCount: number;
+  wantsCount: number;
+  needsShareOfExpense: number;
+  wantsShareOfExpense: number;
+  needsPctOfIncome: number;
+  wantsPctOfIncome: number;
+  savingsPctOfIncome: number;
+  hasIncomeBase: boolean;
+  topNeedCategories: Array<{
+    category_id: string;
+    name: string;
+    icon: string;
+    color: string;
+    amount: number;
+  }>;
+  topWantCategories: Array<{
+    category_id: string;
+    name: string;
+    icon: string;
+    color: string;
+    amount: number;
+  }>;
 }
 
 export interface AppSessionContext {

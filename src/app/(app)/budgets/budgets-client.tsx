@@ -6,9 +6,12 @@ import {
   Check,
   PencilSimple,
   Plus,
+  Tag,
   Trash,
   WarningCircle,
 } from "@phosphor-icons/react";
+import { CategoryManagerModal } from "@/components/categories/category-manager-modal";
+import { MaskedMoney } from "@/components/ui/balance-visibility";
 import { BezelCard } from "@/components/ui/bezel-card";
 import { CategoryIcon } from "@/components/ui/category-icon";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -38,6 +41,7 @@ export function BudgetsClient({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [modalOpen, setModalOpen] = useState(false);
+  const [categoryModalOpen, setCategoryModalOpen] = useState(false);
   const [deletingBudget, setDeletingBudget] =
     useState<BudgetWithProgress | null>(null);
 
@@ -133,6 +137,15 @@ export function BudgetsClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setCategoryModalOpen(true)}
+            className="min-h-[40px] rounded-lg bg-white hover:bg-[#EFEFE9] text-[#141916] px-3.5 py-2 text-xs font-semibold flex items-center gap-1.5 ring-1 ring-[#141916]/12 transition-colors cursor-pointer"
+          >
+            <Tag size={15} weight="duotone" className="text-[#0D6E52]" />
+            <span>Kategori</span>
+          </button>
+
           <input
             type="month"
             aria-label="Pilih bulan anggaran"
@@ -166,21 +179,21 @@ export function BudgetsClient({
           <div className="rounded-2xl bg-[#F6F7F4] p-4 ring-1 ring-[#141916]/[0.05]">
             <p className="text-xs text-[#5A655E]">Total Plafon Anggaran</p>
             <p className="mt-1 font-mono text-xl font-semibold text-[#141916] tabular-nums">
-              {formatIDR(totalLimit)}
+              <MaskedMoney amount={totalLimit} maskLength={6} />
             </p>
           </div>
 
           <div className="rounded-2xl bg-[#F6F7F4] p-4 ring-1 ring-[#141916]/[0.05]">
             <p className="text-xs text-[#5A655E]">Terpakai Bulan Ini</p>
             <p className="mt-1 font-mono text-xl font-semibold text-[#C83E37] tabular-nums">
-              {formatIDR(totalSpent)}
+              <MaskedMoney amount={totalSpent} maskLength={6} />
             </p>
           </div>
 
           <div className="rounded-2xl bg-[#F6F7F4] p-4 ring-1 ring-[#141916]/[0.05]">
             <p className="text-xs text-[#5A655E]">Sisa Ruang Anggaran</p>
             <p className="mt-1 font-mono text-xl font-semibold text-[#0D6E52] tabular-nums">
-              {formatIDR(totalRemaining)}
+              <MaskedMoney amount={totalRemaining} maskLength={6} />
             </p>
           </div>
 
@@ -189,7 +202,7 @@ export function BudgetsClient({
               Batas Belanja Harian Aman ({daysLeft} hr)
             </p>
             <p className="mt-1 font-mono text-xl font-semibold text-[#0D6E52] tabular-nums">
-              {formatIDR(safeDailySpend)}
+              <MaskedMoney amount={safeDailySpend} maskLength={5} />
             </p>
           </div>
         </div>
@@ -420,6 +433,15 @@ export function BudgetsClient({
           </button>
         </form>
       </ModalSheet>
+
+      <CategoryManagerModal
+        open={categoryModalOpen}
+        onClose={() => setCategoryModalOpen(false)}
+        spaceId={session.activeSpace.id}
+        spaceName={session.activeSpace.name}
+        categories={session.categories}
+        defaultTab="expense"
+      />
 
       <ConfirmDialog
         open={Boolean(deletingBudget)}

@@ -17,6 +17,10 @@ import {
   Wallet,
 } from "@phosphor-icons/react";
 import { SpaceSwitcher } from "./space-switcher";
+import {
+  BalanceToggleButton,
+  BalanceVisibilityProvider,
+} from "@/components/ui/balance-visibility";
 import { ModalSheet } from "@/components/ui/modal-sheet";
 import { SkeletonBlock } from "@/components/ui/empty-state";
 import { signOutAction } from "@/actions/auth";
@@ -54,21 +58,27 @@ export function AppShell({
   const [quickAddOpen, setQuickAddOpen] = useState(false);
 
   return (
-    <div className="min-h-[100dvh] bg-[#F6F7F4] text-[#141916] flex flex-col lg:flex-row">
-      {/* Desktop Left Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 lg:left-0 bg-[#F6F7F4] border-r border-[#141916]/[0.08] px-4 py-5 justify-between z-20">
-        <div className="space-y-5">
-          {/* Brand Header */}
-          <div className="flex items-center px-1.5">
-            <Link href="/dashboard" className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-[#0D6E52] text-white flex items-center justify-center">
-                <Vault size={18} weight="regular" />
-              </div>
-              <span className="text-base font-semibold tracking-tight text-[#141916]">
-                SakuRuang
-              </span>
-            </Link>
-          </div>
+    <BalanceVisibilityProvider>
+      <div className="min-h-[100dvh] bg-[#F6F7F4] text-[#141916] flex flex-col lg:flex-row">
+        {/* Desktop Left Sidebar */}
+        <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 lg:left-0 bg-[#F6F7F4] border-r border-[#141916]/[0.08] px-4 py-5 justify-between z-20">
+          <div className="space-y-5">
+            {/* Brand Header */}
+            <div className="flex items-center justify-between gap-2 px-1.5">
+              <Link href="/dashboard" className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-[#0D6E52] text-white flex items-center justify-center">
+                  <Vault size={18} weight="regular" />
+                </div>
+                <span className="text-base font-semibold tracking-tight text-[#141916]">
+                  SakuRuang
+                </span>
+              </Link>
+              <BalanceToggleButton
+                variant="surface"
+                showLabel={false}
+                className="min-w-[34px] min-h-[34px] px-0"
+              />
+            </div>
 
           {/* Space Switcher (Personal vs Family) */}
           <SpaceSwitcher
@@ -205,6 +215,8 @@ export function AppShell({
           </div>
 
           <div className="flex items-center gap-1.5">
+            <BalanceToggleButton variant="icon" showLabel={false} />
+
             <Link
               href="/family"
               aria-label="Ruang keluarga"
@@ -340,6 +352,7 @@ export function AppShell({
           />
         )}
       </ModalSheet>
-    </div>
+      </div>
+    </BalanceVisibilityProvider>
   );
 }

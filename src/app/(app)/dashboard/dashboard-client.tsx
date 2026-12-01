@@ -12,11 +12,18 @@ import {
   ArrowsLeftRight,
   Calculator,
   ChartPieSlice,
+  PencilSimple,
   Plus,
   Receipt,
+  ShieldCheck,
+  Sparkle,
   UsersThree,
   Wallet as WalletIcon,
 } from "@phosphor-icons/react";
+import {
+  BalanceToggleButton,
+  MaskedMoney,
+} from "@/components/ui/balance-visibility";
 import { BezelCard } from "@/components/ui/bezel-card";
 import { CategoryIcon } from "@/components/ui/category-icon";
 import { EmptyState, SkeletonBlock } from "@/components/ui/empty-state";
@@ -73,6 +80,7 @@ import type {
   CategorySpendPoint,
   DailySpendPoint,
   MonthlyCashflowPoint,
+  NeedsWantsBreakdown,
   SplitBillWithParticipants,
   TransactionType,
   TransactionWithRelations,
@@ -97,6 +105,7 @@ export function DashboardClient({
     monthlyCashflow: MonthlyCashflowPoint[];
     dailySpend: DailySpendPoint[];
     categoryBreakdown: CategorySpendPoint[];
+    needsWants: NeedsWantsBreakdown;
     monthIncome: number;
     monthExpense: number;
     monthNet: number;
@@ -106,6 +115,8 @@ export function DashboardClient({
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [txDefaultType, setTxDefaultType] =
     useState<TransactionType>("expense");
+  const [editingTx, setEditingTx] =
+    useState<TransactionWithRelations | null>(null);
   const [focusedWalletId, setFocusedWalletId] = useState<string | null>(null);
   const [focusedBudgetId, setFocusedBudgetId] = useState<string | null>(null);
   const [previewReceiptTx, setPreviewReceiptTx] =
@@ -192,14 +203,17 @@ export function DashboardClient({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <BezelCard variant="teal-hero" className="lg:col-span-7">
           <div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs text-white/75">
-                Total saldo aktif ·{" "}
-                <span className="font-mono tabular-nums">
-                  {session.wallets.length}
-                </span>{" "}
-                kantong
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-white/75">
+                  Total saldo aktif ·{" "}
+                  <span className="font-mono tabular-nums">
+                    {session.wallets.length}
+                  </span>{" "}
+                  kantong
+                </span>
+                <BalanceToggleButton variant="hero" />
+              </div>
               <Link
                 href="/family"
                 className="rounded-lg bg-white/10 hover:bg-white/16 px-3 py-1.5 text-xs font-medium text-white flex items-center gap-1.5 transition-colors duration-150"
@@ -214,7 +228,7 @@ export function DashboardClient({
             </div>
 
             <p className="mt-4 font-mono text-3xl md:text-5xl font-medium tracking-tight text-white tabular-nums">
-              {formatIDR(totalBalance)}
+              <MaskedMoney amount={totalBalance} tone="light" maskLength={7} />
             </p>
           </div>
 
@@ -229,7 +243,11 @@ export function DashboardClient({
                 <span>Pemasukan</span>
               </div>
               <p className="mt-1.5 font-mono text-base font-medium text-[#9CE7CB] tabular-nums">
-                +{formatIDR(analytics.monthIncome)}
+                <MaskedMoney
+                  amount={analytics.monthIncome}
+                  prefix="+"
+                  tone="light"
+                />
               </p>
             </div>
 
@@ -243,7 +261,11 @@ export function DashboardClient({
                 <span>Pengeluaran</span>
               </div>
               <p className="mt-1.5 font-mono text-base font-medium text-[#FFB8B1] tabular-nums">
-                -{formatIDR(analytics.monthExpense)}
+                <MaskedMoney
+                  amount={analytics.monthExpense}
+                  prefix="-"
+                  tone="light"
+                />
               </p>
             </div>
 
@@ -255,7 +277,7 @@ export function DashboardClient({
                 </span>
               </div>
               <p className="mt-1.5 font-mono text-base font-medium text-white tabular-nums">
-                {formatIDR(analytics.monthNet)}
+                <MaskedMoney amount={analytics.monthNet} tone="light" />
               </p>
             </div>
           </div>
@@ -354,7 +376,7 @@ export function DashboardClient({
                           </div>
                         </div>
                         <span className="font-mono text-xs font-medium tabular-nums shrink-0 text-[#141916]">
-                          {formatIDR(w.balance)}
+                          <MaskedMoney amount={w.balance} maskLength={5} />
                         </span>
                       </motion.button>
                     );
@@ -483,9 +505,24 @@ export function DashboardClient({
                       />
                     </span>
                     <div className="min-w-0">
-                      <p className="text-xs font-medium text-[#141916] truncate">
-                        {tx.note || tx.category_name}
-                      </p>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <p className="text-xs font-medium text-[#141916] truncate">
+                          {tx.note || tx.category_name}
+                        </p>
+                        {tx.type === "expense" && tx.expense_nature && (
+                          <span
+                            className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                              tx.expense_nature === "want"
+                                ? "bg-[#C4781A]/15 text-[#9C5C0E]"
+                                : "bg-[#E6F4EF] text-[#0D6E52]"
+                            }`}
+                          >
+                            {tx.expense_nature === "want"
+                              ? "Keinginan"
+                              : "Kebutuhan"}
+                          </span>
+                        )}
+                      </div>
                       <p className="text-[11px] text-[#768079] truncate">
                         {tx.category_name} · {tx.wallet_name}
                         {tx.destination_wallet_name
@@ -496,7 +533,7 @@ export function DashboardClient({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     {tx.receipt_path && (
                       <button
                         type="button"
@@ -523,6 +560,15 @@ export function DashboardClient({
                         ? `-${formatIDR(tx.amount)}`
                         : formatIDR(tx.amount)}
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => setEditingTx(tx)}
+                      title="Ubah transaksi"
+                      aria-label="Ubah transaksi"
+                      className="min-w-[30px] min-h-[30px] rounded-lg bg-[#F6F7F4] hover:bg-[#EFEFE9] text-[#5A655E] hover:text-[#141916] flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      <PencilSimple size={13} weight="regular" />
+                    </button>
                   </div>
                 </div>
               ))}
@@ -530,8 +576,112 @@ export function DashboardClient({
           )}
         </BezelCard>
 
-        {/* Col 5: Budgets + Split Bill */}
+        {/* Col 5: Needs vs Wants + Budgets + Split Bill */}
         <div className="lg:col-span-5 space-y-5">
+          {/* Needs vs Wants Compact Card (50/30/20 Guide) */}
+          <BezelCard>
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2">
+                <ShieldCheck
+                  size={16}
+                  weight="duotone"
+                  className="text-[#0D6E52]"
+                />
+                <h2 className="text-base font-medium tracking-tight text-[#141916]">
+                  Kebutuhan vs Keinginan
+                </h2>
+              </div>
+              <Link
+                href="/analytics"
+                className="text-xs font-medium text-[#0D6E52] hover:underline flex items-center gap-1"
+              >
+                <span>Detail 50/30/20</span>
+                <ArrowRight size={12} weight="regular" />
+              </Link>
+            </div>
+
+            {analytics.needsWants.needsAmount +
+              analytics.needsWants.wantsAmount ===
+            0 ? (
+              <p className="text-xs text-[#5A655E] py-2">
+                Belum ada pengeluaran bulan ini. Setiap pengeluaran otomatis
+                dipetakan menjadi Kebutuhan atau Keinginan.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="rounded-xl bg-[#E6F4EF]/65 p-3 border border-[#0D6E52]/15">
+                    <div className="flex items-center justify-between text-[11px] text-[#0D6E52]">
+                      <span className="inline-flex items-center gap-1 font-medium">
+                        <ShieldCheck size={13} weight="duotone" />
+                        <span>Kebutuhan</span>
+                      </span>
+                      <span className="font-mono font-semibold tabular-nums">
+                        {analytics.needsWants.hasIncomeBase
+                          ? `${analytics.needsWants.needsPctOfIncome}%`
+                          : `${analytics.needsWants.needsShareOfExpense}%`}
+                      </span>
+                    </div>
+                    <p className="mt-1 font-mono text-sm font-semibold text-[#141916] tabular-nums">
+                      <MaskedMoney
+                        amount={analytics.needsWants.needsAmount}
+                        maskLength={5}
+                      />
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl bg-[#C4781A]/[0.09] p-3 border border-[#C4781A]/20">
+                    <div className="flex items-center justify-between text-[11px] text-[#9C5C0E]">
+                      <span className="inline-flex items-center gap-1 font-medium">
+                        <Sparkle size={13} weight="duotone" />
+                        <span>Keinginan</span>
+                      </span>
+                      <span className="font-mono font-semibold tabular-nums">
+                        {analytics.needsWants.hasIncomeBase
+                          ? `${analytics.needsWants.wantsPctOfIncome}%`
+                          : `${analytics.needsWants.wantsShareOfExpense}%`}
+                      </span>
+                    </div>
+                    <p className="mt-1 font-mono text-sm font-semibold text-[#141916] tabular-nums">
+                      <MaskedMoney
+                        amount={analytics.needsWants.wantsAmount}
+                        maskLength={5}
+                      />
+                    </p>
+                  </div>
+                </div>
+
+                {/* Stacked ratio bar */}
+                <div className="space-y-1">
+                  <div className="h-2 w-full rounded-full bg-[#EFEFE9] overflow-hidden flex">
+                    <div
+                      style={{
+                        width: `${analytics.needsWants.needsShareOfExpense}%`,
+                      }}
+                      className="h-full bg-[#0D6E52] transition-[width] duration-300"
+                    />
+                    <div
+                      style={{
+                        width: `${analytics.needsWants.wantsShareOfExpense}%`,
+                      }}
+                      className="h-full bg-[#C4781A] transition-[width] duration-300"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-[#768079]">
+                    <span>
+                      Acuan sehat: 50% Kebutuhan · 30% Keinginan · 20% Tabungan
+                    </span>
+                    {analytics.needsWants.hasIncomeBase && (
+                      <span className="font-mono font-medium text-[#0D6E52] tabular-nums shrink-0 ml-2">
+                        Tabungan {analytics.needsWants.savingsPctOfIncome}%
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </BezelCard>
+
           <BezelCard>
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
@@ -570,13 +720,17 @@ export function DashboardClient({
                       Batas aman harian ({daysLeft} hari tersisa)
                     </p>
                     <p className="font-mono text-sm font-medium text-[#0D6E52] tabular-nums mt-0.5">
-                      {formatIDR(safeDailySpend)} / hari
+                      <MaskedMoney
+                        amount={safeDailySpend}
+                        suffix=" / hari"
+                        maskLength={5}
+                      />
                     </p>
                   </div>
                   <div className="text-right">
                     <p className="text-[11px] text-[#768079]">Sisa anggaran</p>
                     <p className="font-mono text-xs font-medium text-[#141916] tabular-nums mt-0.5">
-                      {formatIDR(remainingBudget)}
+                      <MaskedMoney amount={remainingBudget} maskLength={5} />
                     </p>
                   </div>
                 </div>
@@ -664,7 +818,7 @@ export function DashboardClient({
                   Belum terkumpul ({openSplitBills.length} tagihan aktif)
                 </p>
                 <p className="font-mono text-base font-medium text-[#C4781A] tabular-nums mt-0.5">
-                  {formatIDR(totalOutstandingSplit)}
+                  <MaskedMoney amount={totalOutstandingSplit} maskLength={5} />
                 </p>
               </div>
               <Link
@@ -695,6 +849,25 @@ export function DashboardClient({
           />
         )}
       </ModalSheet>
+      {/* Edit Transaction Modal */}
+      <ModalSheet
+        open={Boolean(editingTx)}
+        onClose={() => setEditingTx(null)}
+        title={`Ubah transaksi · ${session.activeSpace.name}`}
+        subtitle="Ubah nominal, kantong, kategori, kebutuhan/keinginan, catatan, atau foto nota."
+      >
+        {editingTx && (
+          <TransactionForm
+            key={`dashboard-edit-${editingTx.id}`}
+            spaceId={session.activeSpace.id}
+            wallets={session.wallets}
+            categories={session.categories}
+            initialTransaction={editingTx}
+            onSuccess={() => setEditingTx(null)}
+          />
+        )}
+      </ModalSheet>
+
       {previewReceiptTx && (
         <ReceiptPreviewModal
           transaction={previewReceiptTx}

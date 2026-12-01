@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { TransactionType } from "@/lib/types/database";
+import type { ExpenseNature, TransactionType } from "@/lib/types/database";
 
 export interface AtomicTransactionRpcInput {
   spaceId: string;
@@ -12,12 +12,56 @@ export interface AtomicTransactionRpcInput {
   occurredAt: string;
   receiptPath?: string | null;
   receiptNote?: string | null;
+  expenseNature?: ExpenseNature | null;
+}
+
+export interface AtomicUpdateTransactionRpcInput {
+  transactionId: string;
+  spaceId: string;
+  walletId: string;
+  destinationWalletId: string | null;
+  categoryId: string | null;
+  type: TransactionType;
+  amount: number;
+  note: string | null;
+  occurredAt: string;
+  receiptPath?: string | null;
+  receiptNote?: string | null;
+  expenseNature?: ExpenseNature | null;
+}
+
+function isMissingRpcSignatureError(
+  error: { code?: string; message?: string } | null
+): boolean {
+  if (!error) return false;
+  const code = error.code ?? "";
+  const msg = (error.message ?? "").toLowerCase();
+  return (
+    code === "PGRST202" ||
+    msg.includes("could not find the function") ||
+    msg.includes("p_expense_nature") ||
+    msg.includes("p_receipt_path")
+  );
+}
+
+function isMissingColumnError(
+  error: { code?: string; message?: string } | null
+): boolean {
+  if (!error) return false;
+  const code = error.code ?? "";
+  const msg = (error.message ?? "").toLowerCase();
+  return (
+    code === "42703" ||
+    code === "PGRST204" ||
+    msg.includes("expense_nature") ||
+    msg.includes("receipt_path") ||
+    msg.includes("column")
+  );
 }
 
 /**
- * Memanggil RPC `create_transaction_atomic` secara aman baik ketika
- * migrasi 0002 (10 argumen dengan foto nota) sudah maupun belum dijalankan,
- * sekaligus menghindari konflik overload PostgreSQL (8 argumen vs 10 argumen).
+ * Memanggil RPC `create_transaction_atomic` secara aman lintas versi migrasi
+ * (11 argumen di 0004, 10 argumen di 0002, atau 8 argumen di 0001).
  */
 export async function callCreateTransactionAtomic(
   supabase: SupabaseClient,
@@ -36,51 +80,219 @@ export async function callCreateTransactionAtomic(
 
   const hasReceipt = Boolean(input.receiptPath || input.receiptNote);
 
-  // Selalu coba signature 10-argumen terlebih dahulu agar tidak ambigu
-  // ketika fungsi 8-argumen (0001) dan 10-argumen (0002) sama-sama ada.
-  const firstAttempt = await supabase.rpc("create_transaction_atomic", {
+  // 1. Coba signature 11-argumen (migrasi 0004)
+  const attempt11 = await supabase.rpc("create_transaction_atomic", {
+    ...basePayload,
+    p_receipt_path: input.receiptPath ?? null,
+    p_receipt_note: input.receiptNote ?? null,
+    p_expense_nature:
+      input.type === "expense" ? input.expenseNature ?? null : null,
+  });
+
+  if (!attempt11.error && attempt11.data) {
+    return { data: String(attempt11.data), error: null };
+  }
+
+  if (!isMissingRpcSignatureError(attempt11.error)) {
+    return {
+      data: null,
+      error: attempt11.error?.message ?? "Gagal menyimpan transaksi",
+    };
+  }
+
+  // 2. Fallback ke signature 10-argumen (migrasi 0002)
+  const attempt10 = await supabase.rpc("create_transaction_atomic", {
     ...basePayload,
     p_receipt_path: input.receiptPath ?? null,
     p_receipt_note: input.receiptNote ?? null,
   });
 
-  if (!firstAttempt.error && firstAttempt.data) {
-    return { data: String(firstAttempt.data), error: null };
+  if (!attempt10.error && attempt10.data) {
+    return { data: String(attempt10.data), error: null };
   }
 
-  const errCode = firstAttempt.error?.code ?? "";
-  const errMsg = firstAttempt.error?.message ?? "";
-  const isMissing10ArgSignature =
-    errCode === "PGRST202" ||
-    errMsg.toLowerCase().includes("could not find the function") ||
-    errMsg.toLowerCase().includes("p_receipt_path");
-
-  if (isMissing10ArgSignature) {
-    if (hasReceipt) {
-      return {
-        data: null,
-        error:
-          "Kolom foto nota belum aktif di database. Jalankan SQL migrasi 0002_transaction_receipts.sql di Supabase SQL Editor terlebih dahulu.",
-      };
-    }
-
-    const fallbackAttempt = await supabase.rpc(
-      "create_transaction_atomic",
-      basePayload
-    );
-
-    if (!fallbackAttempt.error && fallbackAttempt.data) {
-      return { data: String(fallbackAttempt.data), error: null };
-    }
-
+  if (!isMissingRpcSignatureError(attempt10.error)) {
     return {
       data: null,
-      error: fallbackAttempt.error?.message ?? "Gagal menyimpan transaksi",
+      error: attempt10.error?.message ?? "Gagal menyimpan transaksi",
     };
+  }
+
+  // 3. Fallback ke signature 8-argumen (migrasi 0001)
+  if (hasReceipt) {
+    return {
+      data: null,
+      error:
+        "Kolom foto nota belum aktif di database. Jalankan SQL migrasi 0002_transaction_receipts.sql di Supabase SQL Editor terlebih dahulu.",
+    };
+  }
+
+  const attempt8 = await supabase.rpc("create_transaction_atomic", basePayload);
+  if (!attempt8.error && attempt8.data) {
+    return { data: String(attempt8.data), error: null };
   }
 
   return {
     data: null,
-    error: errMsg || "Gagal menyimpan transaksi",
+    error: attempt8.error?.message ?? "Gagal menyimpan transaksi",
   };
+}
+
+/**
+ * Memanggil RPC `update_transaction_atomic` (migrasi 0004), dengan fallback aman
+ * bila RPC belum dijalankan di database agar fitur edit transaksi tetap berjalan.
+ */
+export async function callUpdateTransactionAtomic(
+  supabase: SupabaseClient,
+  input: AtomicUpdateTransactionRpcInput
+): Promise<{ error: string | null }> {
+  const rpcRes = await supabase.rpc("update_transaction_atomic", {
+    p_transaction_id: input.transactionId,
+    p_wallet_id: input.walletId,
+    p_destination_wallet_id:
+      input.type === "transfer" ? input.destinationWalletId : null,
+    p_category_id: input.type === "transfer" ? null : input.categoryId,
+    p_type: input.type,
+    p_amount: input.amount,
+    p_note: input.note,
+    p_occurred_at: input.occurredAt,
+    p_receipt_path: input.receiptPath ?? null,
+    p_receipt_note: input.receiptNote ?? null,
+    p_expense_nature:
+      input.type === "expense" ? input.expenseNature ?? null : null,
+  });
+
+  if (!rpcRes.error) {
+    return { error: null };
+  }
+
+  if (!isMissingRpcSignatureError(rpcRes.error)) {
+    return { error: rpcRes.error.message || "Gagal memperbarui transaksi" };
+  }
+
+  // Fallback jika migrasi 0004 belum dijalankan di Supabase:
+  // Hitung selisih saldo secara terukur dan update transaksi + kantong
+  const { data: oldTx, error: oldErr } = await supabase
+    .from("transactions")
+    .select(
+      "id, space_id, wallet_id, destination_wallet_id, type, amount"
+    )
+    .eq("id", input.transactionId)
+    .eq("space_id", input.spaceId)
+    .single();
+
+  if (oldErr || !oldTx) {
+    return { error: "Transaksi tidak ditemukan" };
+  }
+
+  const walletDeltas = new Map<string, number>();
+  const addDelta = (wid: string | null, delta: number) => {
+    if (!wid || delta === 0) return;
+    walletDeltas.set(wid, (walletDeltas.get(wid) ?? 0) + delta);
+  };
+
+  const oldAmount = Number(oldTx.amount);
+  if (oldTx.type === "income") {
+    addDelta(oldTx.wallet_id, -oldAmount);
+  } else if (oldTx.type === "expense") {
+    addDelta(oldTx.wallet_id, oldAmount);
+  } else if (oldTx.type === "transfer") {
+    addDelta(oldTx.wallet_id, oldAmount);
+    addDelta(oldTx.destination_wallet_id, -oldAmount);
+  }
+
+  if (input.type === "income") {
+    addDelta(input.walletId, input.amount);
+  } else if (input.type === "expense") {
+    addDelta(input.walletId, -input.amount);
+  } else if (input.type === "transfer") {
+    if (
+      !input.destinationWalletId ||
+      input.destinationWalletId === input.walletId
+    ) {
+      return { error: "Kantong tujuan transfer tidak valid" };
+    }
+    addDelta(input.walletId, -input.amount);
+    addDelta(input.destinationWalletId, input.amount);
+  }
+
+  const baseUpdate = {
+    wallet_id: input.walletId,
+    destination_wallet_id:
+      input.type === "transfer" ? input.destinationWalletId : null,
+    category_id: input.type === "transfer" ? null : input.categoryId,
+    type: input.type,
+    amount: input.amount,
+    note: input.note,
+    occurred_at: input.occurredAt,
+  };
+
+  let updateRes = await supabase
+    .from("transactions")
+    .update({
+      ...baseUpdate,
+      receipt_path: input.receiptPath ?? null,
+      receipt_note: input.receiptNote ?? null,
+      expense_nature:
+        input.type === "expense" ? input.expenseNature ?? null : null,
+    })
+    .eq("id", input.transactionId)
+    .eq("space_id", input.spaceId);
+
+  if (updateRes.error && isMissingColumnError(updateRes.error)) {
+    updateRes = await supabase
+      .from("transactions")
+      .update({
+        ...baseUpdate,
+        receipt_path: input.receiptPath ?? null,
+        receipt_note: input.receiptNote ?? null,
+      })
+      .eq("id", input.transactionId)
+      .eq("space_id", input.spaceId);
+  }
+
+  if (updateRes.error && isMissingColumnError(updateRes.error)) {
+    updateRes = await supabase
+      .from("transactions")
+      .update(baseUpdate)
+      .eq("id", input.transactionId)
+      .eq("space_id", input.spaceId);
+  }
+
+  if (updateRes.error) {
+    return {
+      error: updateRes.error.message || "Gagal memperbarui data transaksi",
+    };
+  }
+
+  // Terapkan delta saldo ke setiap kantong yang terdampak
+  const affectedIds = Array.from(walletDeltas.keys());
+  if (affectedIds.length > 0) {
+    const { data: walletRows, error: wFetchErr } = await supabase
+      .from("wallets")
+      .select("id, balance")
+      .eq("space_id", input.spaceId)
+      .in("id", affectedIds);
+
+    if (wFetchErr || !walletRows) {
+      return { error: "Transaksi tersimpan, tetapi gagal memperbarui saldo kantong" };
+    }
+
+    for (const row of walletRows) {
+      const delta = walletDeltas.get(row.id) ?? 0;
+      if (delta === 0) continue;
+      const nextBalance = Number(row.balance) + delta;
+      const { error: wUpdErr } = await supabase
+        .from("wallets")
+        .update({ balance: nextBalance })
+        .eq("id", row.id)
+        .eq("space_id", input.spaceId);
+
+      if (wUpdErr) {
+        return { error: wUpdErr.message || "Gagal menyinkronkan saldo kantong" };
+      }
+    }
+  }
+
+  return { error: null };
 }

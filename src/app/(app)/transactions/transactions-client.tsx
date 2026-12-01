@@ -8,9 +8,12 @@ import {
   DownloadSimple,
   Funnel,
   MagnifyingGlass,
+  PencilSimple,
   Receipt,
+  Tag,
   Trash,
 } from "@phosphor-icons/react";
+import { CategoryManagerModal } from "@/components/categories/category-manager-modal";
 import { BezelCard } from "@/components/ui/bezel-card";
 import { CategoryIcon } from "@/components/ui/category-icon";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -69,6 +72,9 @@ export function TransactionsClient({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [categoryModalOpen, setCategoryModalOpen] = useState(false);
+  const [editingTx, setEditingTx] =
+    useState<TransactionWithRelations | null>(null);
   const [reportModalOpen, setReportModalOpen] = useState(false);
   const [previewReceiptTx, setPreviewReceiptTx] =
     useState<TransactionWithRelations | null>(null);
@@ -80,6 +86,7 @@ export function TransactionsClient({
   const [search, setSearch] = useState("");
   const [monthFilter, setMonthFilter] = useState<string>("all");
   const [typeFilter, setTypeFilter] = useState<string>("all");
+  const [natureFilter, setNatureFilter] = useState<string>("all");
   const [walletFilter, setWalletFilter] = useState<string>("all");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
 
@@ -98,6 +105,11 @@ export function TransactionsClient({
       }
       if (typeFilter !== "all" && tx.type !== typeFilter) {
         return false;
+      }
+      if (natureFilter !== "all") {
+        if (tx.type !== "expense" || tx.expense_nature !== natureFilter) {
+          return false;
+        }
       }
       if (
         walletFilter !== "all" &&
@@ -125,6 +137,7 @@ export function TransactionsClient({
     initialTransactions,
     monthFilter,
     typeFilter,
+    natureFilter,
     walletFilter,
     categoryFilter,
     search,
@@ -171,6 +184,7 @@ export function TransactionsClient({
     setSearch("");
     setMonthFilter("all");
     setTypeFilter("all");
+    setNatureFilter("all");
     setWalletFilter("all");
     setCategoryFilter("all");
   }
@@ -191,7 +205,16 @@ export function TransactionsClient({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => setCategoryModalOpen(true)}
+            className="min-h-[40px] rounded-lg bg-white hover:bg-[#EFEFE9] active:scale-[0.98] text-[#141916] px-3.5 py-2 text-xs font-semibold flex items-center gap-1.5 ring-1 ring-[#141916]/12 transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer"
+          >
+            <Tag size={15} weight="duotone" className="text-[#0D6E52]" />
+            <span>Kategori</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setReportModalOpen(true)}
@@ -227,7 +250,7 @@ export function TransactionsClient({
       <BezelCard innerClassName="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
           {/* Search Input */}
-          <div className="lg:col-span-4 relative">
+          <div className="sm:col-span-2 lg:col-span-4 relative">
             <MagnifyingGlass
               size={16}
               className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#5A655E]"
@@ -274,8 +297,22 @@ export function TransactionsClient({
             </select>
           </div>
 
+          {/* Needs vs Wants Filter */}
+          <div className="lg:col-span-4">
+            <select
+              aria-label="Filter kebutuhan atau keinginan"
+              value={natureFilter}
+              onChange={(e) => setNatureFilter(e.target.value)}
+              className="min-h-[42px] w-full rounded-xl bg-[#F6F7F4] px-3 py-2 text-xs text-[#141916] ring-1 ring-[#141916]/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D6E52]"
+            >
+              <option value="all">Semua Sifat (Kebutuhan & Keinginan)</option>
+              <option value="need">Hanya Kebutuhan</option>
+              <option value="want">Hanya Keinginan</option>
+            </select>
+          </div>
+
           {/* Wallet Filter */}
-          <div className="lg:col-span-2">
+          <div className="lg:col-span-6">
             <select
               aria-label="Filter kantong"
               value={walletFilter}
@@ -292,7 +329,7 @@ export function TransactionsClient({
           </div>
 
           {/* Category Filter */}
-          <div className="lg:col-span-2">
+          <div className="lg:col-span-6">
             <select
               aria-label="Filter kategori"
               value={categoryFilter}
@@ -317,6 +354,7 @@ export function TransactionsClient({
             {(search ||
               monthFilter !== "all" ||
               typeFilter !== "all" ||
+              natureFilter !== "all" ||
               walletFilter !== "all" ||
               categoryFilter !== "all") && (
               <button
@@ -419,9 +457,24 @@ export function TransactionsClient({
                           />
                         </span>
                         <div className="min-w-0">
-                          <p className="text-sm font-semibold text-[#141916] truncate">
-                            {tx.note || tx.category_name}
-                          </p>
+                          <div className="flex items-center gap-2 min-w-0">
+                            <p className="text-sm font-semibold text-[#141916] truncate">
+                              {tx.note || tx.category_name}
+                            </p>
+                            {tx.type === "expense" && tx.expense_nature && (
+                              <span
+                                className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                  tx.expense_nature === "want"
+                                    ? "bg-[#C4781A]/15 text-[#9C5C0E]"
+                                    : "bg-[#E6F4EF] text-[#0D6E52]"
+                                }`}
+                              >
+                                {tx.expense_nature === "want"
+                                  ? "Keinginan"
+                                  : "Kebutuhan"}
+                              </span>
+                            )}
+                          </div>
                           <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#5A655E] mt-0.5">
                             <span className="font-medium text-[#141916]/80">
                               {tx.category_name}
@@ -459,9 +512,9 @@ export function TransactionsClient({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-3 shrink-0">
+                      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                         <span
-                          className={`font-mono text-sm font-semibold tabular-nums ${
+                          className={`font-mono text-sm font-semibold tabular-nums mr-1 ${
                             tx.type === "income"
                               ? "text-[#0D6E52]"
                               : tx.type === "expense"
@@ -475,6 +528,17 @@ export function TransactionsClient({
                             ? `-${formatIDR(tx.amount)}`
                             : formatIDR(tx.amount)}
                         </span>
+
+                        <button
+                          type="button"
+                          disabled={isPending}
+                          onClick={() => setEditingTx(tx)}
+                          title="Ubah transaksi"
+                          aria-label="Ubah transaksi"
+                          className="min-w-[34px] min-h-[34px] rounded-xl bg-[#F6F7F4] hover:bg-[#EFEFE9] text-[#5A655E] hover:text-[#141916] flex items-center justify-center transition-colors cursor-pointer"
+                        >
+                          <PencilSimple size={15} />
+                        </button>
 
                         <button
                           type="button"
@@ -511,6 +575,32 @@ export function TransactionsClient({
           />
         )}
       </ModalSheet>
+
+      <ModalSheet
+        open={Boolean(editingTx)}
+        onClose={() => setEditingTx(null)}
+        title={`Ubah Transaksi · ${session.activeSpace.name}`}
+        subtitle="Ubah nominal, tipe, kantong, kategori, kebutuhan/keinginan, catatan, atau foto nota."
+      >
+        {editingTx && (
+          <TransactionForm
+            key={`tx-edit-${editingTx.id}`}
+            spaceId={session.activeSpace.id}
+            wallets={session.wallets}
+            categories={session.categories}
+            initialTransaction={editingTx}
+            onSuccess={() => setEditingTx(null)}
+          />
+        )}
+      </ModalSheet>
+
+      <CategoryManagerModal
+        open={categoryModalOpen}
+        onClose={() => setCategoryModalOpen(false)}
+        spaceId={session.activeSpace.id}
+        spaceName={session.activeSpace.name}
+        categories={session.categories}
+      />
 
       {reportModalOpen && (
         <ReportDownloadModal

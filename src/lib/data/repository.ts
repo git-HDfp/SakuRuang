@@ -11,7 +11,9 @@ import type {
   Category,
   CategorySpendPoint,
   DailySpendPoint,
+  ExpenseNature,
   MonthlyCashflowPoint,
+  NeedsWantsBreakdown,
   Profile,
   SpaceInvite,
   SpaceInvitePreview,
@@ -121,16 +123,61 @@ const getSpaceWalletsAll = cache(
   }
 );
 
+function inferDefaultExpenseNature(categoryName: string): ExpenseNature {
+  const lower = categoryName.toLowerCase();
+  if (
+    lower.includes("hiburan") ||
+    lower.includes("santai") ||
+    lower.includes("hobi") ||
+    lower.includes("jajan") ||
+    lower.includes("nongkrong") ||
+    lower.includes("game") ||
+    lower.includes("liburan")
+  ) {
+    return "want";
+  }
+  return "need";
+}
+
 const getSpaceCategoriesAll = cache(
   async (spaceId: string): Promise<Category[]> => {
     const supabase = await getSupabase();
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("categories")
-      .select("id, space_id, name, type, icon, color, is_active, created_at")
+      .select(
+        "id, space_id, name, type, icon, color, expense_nature, is_active, created_at"
+      )
       .eq("space_id", spaceId)
       .order("name", { ascending: true });
 
-    return (data ?? []) as Category[];
+    if (error) {
+      // Fallback aman jika migrasi 0004_needs_wants_and_edit_tx.sql belum dijalankan
+      const fallback = await supabase
+        .from("categories")
+        .select("id, space_id, name, type, icon, color, is_active, created_at")
+        .eq("space_id", spaceId)
+        .order("name", { ascending: true });
+
+      return ((fallback.data ?? []) as Array<Omit<Category, "expense_nature">>).map(
+        (c) => ({
+          ...c,
+          expense_nature:
+            c.type === "expense" ? inferDefaultExpenseNature(c.name) : "need",
+        })
+      );
+    }
+
+    return ((data ?? []) as Array<Category & { expense_nature?: string | null }>).map(
+      (c) => ({
+        ...c,
+        expense_nature:
+          c.expense_nature === "want" || c.expense_nature === "need"
+            ? c.expense_nature
+            : c.type === "expense"
+            ? inferDefaultExpenseNature(c.name)
+            : "need",
+      })
+    );
   }
 );
 
@@ -273,44 +320,10 @@ async function fetchSpaceTransactions(
 ): Promise<TransactionWithRelations[]> {
   const supabase = await getSupabase();
 
-  const buildBaseQuery = () => {
+  const buildQueryWithColumns = (columns: string) => {
     let query = supabase
       .from("transactions")
-      .select(
-        "id, space_id, wallet_id, destination_wallet_id, category_id, type, amount, note, occurred_at, receipt_path, receipt_note, created_by, created_at"
-      )
-      .eq("space_id", spaceId)
-      .order("occurred_at", { ascending: false })
-      .order("created_at", { ascending: false });
-
-    if (filters?.walletId && filters.walletId !== "all") {
-      query = query.or(
-        `wallet_id.eq.${filters.walletId},destination_wallet_id.eq.${filters.walletId}`
-      );
-    }
-    if (filters?.categoryId && filters.categoryId !== "all") {
-      query = query.eq("category_id", filters.categoryId);
-    }
-    if (filters?.type && filters.type !== "all") {
-      query = query.eq("type", filters.type);
-    }
-    if (filters?.month && filters.month !== "all") {
-      query = query
-        .gte("occurred_at", `${filters.month}-01`)
-        .lte("occurred_at", getMonthEndDate(filters.month));
-    }
-    if (filters?.limit) {
-      query = query.limit(filters.limit);
-    }
-    return query;
-  };
-
-  const buildFallbackQuery = () => {
-    let query = supabase
-      .from("transactions")
-      .select(
-        "id, space_id, wallet_id, destination_wallet_id, category_id, type, amount, note, occurred_at, created_by, created_at"
-      )
+      .select(columns)
       .eq("space_id", spaceId)
       .order("occurred_at", { ascending: false })
       .order("created_at", { ascending: false });
@@ -339,7 +352,9 @@ async function fetchSpaceTransactions(
 
   // Reuse per-request cached space wallets, categories, and member profiles!
   const [txRes, wallets, categories, members] = await Promise.all([
-    buildBaseQuery(),
+    buildQueryWithColumns(
+      "id, space_id, wallet_id, destination_wallet_id, category_id, type, amount, note, occurred_at, receipt_path, receipt_note, expense_nature, created_by, created_at"
+    ),
     getSpaceWalletsAll(spaceId),
     getSpaceCategoriesAll(spaceId),
     getSpaceMembersCached(spaceId),
@@ -357,17 +372,28 @@ async function fetchSpaceTransactions(
     occurred_at: string;
     receipt_path?: string | null;
     receipt_note?: string | null;
+    expense_nature?: string | null;
     created_by: string;
     created_at: string;
   }
 
   let txs: RawTxRow[] = [];
   if (txRes.error) {
-    // Fallback aman jika migrasi 0002_transaction_receipts.sql belum dijalankan di Supabase
-    const fallbackRes = await buildFallbackQuery();
-    txs = (fallbackRes.data ?? []) as RawTxRow[];
+    // Fallback 1: migrasi 0004 belum dijalankan, tapi 0002 sudah
+    const fallback0002 = await buildQueryWithColumns(
+      "id, space_id, wallet_id, destination_wallet_id, category_id, type, amount, note, occurred_at, receipt_path, receipt_note, created_by, created_at"
+    );
+    if (fallback0002.error) {
+      // Fallback 2: migrasi 0002 juga belum dijalankan
+      const fallback0001 = await buildQueryWithColumns(
+        "id, space_id, wallet_id, destination_wallet_id, category_id, type, amount, note, occurred_at, created_by, created_at"
+      );
+      txs = (fallback0001.data ?? []) as unknown as RawTxRow[];
+    } else {
+      txs = (fallback0002.data ?? []) as unknown as RawTxRow[];
+    }
   } else {
-    txs = (txRes.data ?? []) as RawTxRow[];
+    txs = (txRes.data ?? []) as unknown as RawTxRow[];
   }
 
   const walletMap = new Map(wallets.map((w) => [w.id, w]));
@@ -385,11 +411,19 @@ async function fetchSpaceTransactions(
       : null;
     const c = tx.category_id ? catMap.get(tx.category_id) : null;
     const p = profMap.get(tx.created_by);
+    const resolvedNature: ExpenseNature | null =
+      tx.type === "expense"
+        ? tx.expense_nature === "need" || tx.expense_nature === "want"
+          ? tx.expense_nature
+          : c?.expense_nature ?? "need"
+        : null;
+
     return {
       ...tx,
       amount: Number(tx.amount),
       receipt_path: tx.receipt_path ?? null,
       receipt_note: tx.receipt_note ?? null,
+      expense_nature: resolvedNature,
       wallet_name: w?.name ?? "Kantong",
       wallet_color: w?.color ?? "#0D6E52",
       destination_wallet_name: dw?.name ?? null,
@@ -585,6 +619,7 @@ export const getSpaceAnalytics = cache(
     monthlyCashflow: MonthlyCashflowPoint[];
     dailySpend: DailySpendPoint[];
     categoryBreakdown: CategorySpendPoint[];
+    needsWants: NeedsWantsBreakdown;
     monthIncome: number;
     monthExpense: number;
     monthNet: number;
@@ -638,14 +673,63 @@ export const getSpaceAnalytics = cache(
         name: string;
         color: string;
         icon: string;
+        expense_nature: ExpenseNature;
         amount: number;
         transaction_count: number;
       }
     >();
 
+    let needsAmount = 0;
+    let wantsAmount = 0;
+    let needsCount = 0;
+    let wantsCount = 0;
+
+    const needCatTotals = new Map<
+      string,
+      { category_id: string; name: string; icon: string; color: string; amount: number }
+    >();
+    const wantCatTotals = new Map<
+      string,
+      { category_id: string; name: string; icon: string; color: string; amount: number }
+    >();
+
     for (const tx of monthTxs) {
       if (tx.type !== "expense") continue;
       const cid = tx.category_id ?? "uncategorized";
+      const nature: ExpenseNature = tx.expense_nature === "want" ? "want" : "need";
+
+      if (nature === "want") {
+        wantsAmount += tx.amount;
+        wantsCount += 1;
+        const wCat = wantCatTotals.get(cid);
+        if (wCat) {
+          wCat.amount += tx.amount;
+        } else {
+          wantCatTotals.set(cid, {
+            category_id: cid,
+            name: tx.category_name ?? "Lainnya",
+            icon: tx.category_icon ?? "Tag",
+            color: tx.category_color ?? "#C4781A",
+            amount: tx.amount,
+          });
+        }
+      } else {
+        needsAmount += tx.amount;
+        needsCount += 1;
+        const nCat = needCatTotals.get(cid);
+        if (nCat) {
+          nCat.amount += tx.amount;
+        } else {
+          needCatTotals.set(cid, {
+            category_id: cid,
+            name: tx.category_name ?? "Lainnya",
+            icon: tx.category_icon ?? "Tag",
+            color: tx.category_color ?? "#0D6E52",
+            amount: tx.amount,
+          });
+        }
+      }
+
       const existing = catMap.get(cid);
       if (existing) {
         existing.amount += tx.amount;
@@ -656,11 +740,50 @@ export const getSpaceAnalytics = cache(
           name: tx.category_name ?? "Lainnya",
           color: tx.category_color ?? "#0D6E52",
           icon: tx.category_icon ?? "Tag",
+          expense_nature: nature,
           amount: tx.amount,
           transaction_count: 1,
         });
       }
     }
+
+    const totalClassifiedExpense = needsAmount + wantsAmount;
+    const needsShareOfExpense =
+      totalClassifiedExpense > 0
+        ? Math.round((needsAmount / totalClassifiedExpense) * 100)
+        : 0;
+    const wantsShareOfExpense =
+      totalClassifiedExpense > 0 ? 100 - needsShareOfExpense : 0;
+
+    const hasIncomeBase = monthIncome > 0;
+    const needsPctOfIncome = hasIncomeBase
+      ? Math.round((needsAmount / monthIncome) * 100)
+      : 0;
+    const wantsPctOfIncome = hasIncomeBase
+      ? Math.round((wantsAmount / monthIncome) * 100)
+      : 0;
+    const savingsPctOfIncome = hasIncomeBase
+      ? Math.max(0, Math.round((monthNet / monthIncome) * 100))
+      : 0;
+
+    const needsWants: NeedsWantsBreakdown = {
+      needsAmount,
+      wantsAmount,
+      needsCount,
+      wantsCount,
+      needsShareOfExpense,
+      wantsShareOfExpense,
+      needsPctOfIncome,
+      wantsPctOfIncome,
+      savingsPctOfIncome,
+      hasIncomeBase,
+      topNeedCategories: Array.from(needCatTotals.values())
+        .sort((a, b) => b.amount - a.amount)
+        .slice(0, 4),
+      topWantCategories: Array.from(wantCatTotals.values())
+        .sort((a, b) => b.amount - a.amount)
+        .slice(0, 4),
+    };
 
     const categoryBreakdown: CategorySpendPoint[] = Array.from(catMap.values())
       .sort((a, b) => b.amount - a.amount)
@@ -696,6 +819,7 @@ export const getSpaceAnalytics = cache(
       monthlyCashflow,
       dailySpend,
       categoryBreakdown,
+      needsWants,
       monthIncome,
       monthExpense,
       monthNet,

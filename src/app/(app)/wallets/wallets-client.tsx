@@ -13,6 +13,10 @@ import {
   UsersThree,
   WarningCircle,
 } from "@phosphor-icons/react";
+import {
+  BalanceToggleButton,
+  MaskedMoney,
+} from "@/components/ui/balance-visibility";
 import { BezelCard } from "@/components/ui/bezel-card";
 import { CategoryIcon, AVAILABLE_ICONS } from "@/components/ui/category-icon";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -430,11 +434,14 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
       {/* Total Balance Overview Banner */}
       <BezelCard innerClassName="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <span className="text-xs font-medium text-[#5A655E]">
-            Akumulasi Saldo ({session.wallets.length} Kantong Aktif)
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-[#5A655E]">
+              Akumulasi Saldo ({session.wallets.length} Kantong Aktif)
+            </span>
+            <BalanceToggleButton variant="surface" />
+          </div>
           <p className="mt-1 font-mono text-3xl font-semibold tracking-tight text-[#141916] tabular-nums">
-            {formatIDR(totalBalance)}
+            <MaskedMoney amount={totalBalance} maskLength={7} />
           </p>
         </div>
 
@@ -538,13 +545,16 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
                     <div>
                       <p className="text-xs text-[#5A655E]">Saldo Saat Ini</p>
                       <p className="mt-0.5 font-mono text-2xl font-semibold tracking-tight text-[#141916] tabular-nums">
-                        {formatIDR(w.balance)}
+                        <MaskedMoney amount={w.balance} maskLength={6} />
                       </p>
                       {w.initial_balance > 0 && (
                         <p className="mt-1 text-[11px] text-[#768079]">
                           Saldo awal:{" "}
                           <span className="font-mono font-medium text-[#5A655E] tabular-nums">
-                            {formatIDR(w.initial_balance)}
+                            <MaskedMoney
+                              amount={w.initial_balance}
+                              maskLength={5}
+                            />
                           </span>
                         </p>
                       )}

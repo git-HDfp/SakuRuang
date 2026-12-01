@@ -4,7 +4,13 @@ import { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
-import { ArrowCounterClockwise, DownloadSimple } from "@phosphor-icons/react";
+import {
+  ArrowCounterClockwise,
+  DownloadSimple,
+  ShieldCheck,
+  Sparkle,
+} from "@phosphor-icons/react";
+import { MaskedMoney } from "@/components/ui/balance-visibility";
 import { BezelCard } from "@/components/ui/bezel-card";
 import { CategoryIcon } from "@/components/ui/category-icon";
 import { SkeletonBlock } from "@/components/ui/empty-state";
@@ -66,6 +72,7 @@ import type {
   CategorySpendPoint,
   DailySpendPoint,
   MonthlyCashflowPoint,
+  NeedsWantsBreakdown,
   TransactionWithRelations,
 } from "@/lib/types/database";
 
@@ -83,6 +90,7 @@ export function AnalyticsClient({
     monthlyCashflow: MonthlyCashflowPoint[];
     dailySpend: DailySpendPoint[];
     categoryBreakdown: CategorySpendPoint[];
+    needsWants: NeedsWantsBreakdown;
     monthIncome: number;
     monthExpense: number;
     monthNet: number;
@@ -164,7 +172,7 @@ export function AnalyticsClient({
             Pemasukan · {formatMonthLabel(selectedMonth)}
           </p>
           <p className="mt-1.5 font-mono text-xl font-medium text-[#0D6E52] tabular-nums">
-            +{formatIDR(analytics.monthIncome)}
+            <MaskedMoney amount={analytics.monthIncome} prefix="+" maskLength={6} />
           </p>
         </BezelCard>
 
@@ -173,14 +181,14 @@ export function AnalyticsClient({
             Pengeluaran · {formatMonthLabel(selectedMonth)}
           </p>
           <p className="mt-1.5 font-mono text-xl font-medium text-[#C83E37] tabular-nums">
-            -{formatIDR(analytics.monthExpense)}
+            <MaskedMoney amount={analytics.monthExpense} prefix="-" maskLength={6} />
           </p>
         </BezelCard>
 
         <BezelCard innerClassName="p-4">
           <p className="text-xs text-[#768079]">Arus kas bersih</p>
           <p className="mt-1.5 font-mono text-xl font-medium text-[#141916] tabular-nums">
-            {formatIDR(analytics.monthNet)}
+            <MaskedMoney amount={analytics.monthNet} maskLength={6} />
           </p>
         </BezelCard>
 
@@ -191,6 +199,253 @@ export function AnalyticsClient({
           </p>
         </BezelCard>
       </div>
+
+      {/* Needs vs Wants Detailed Mapping (50/30/20 Guide) */}
+      <BezelCard innerClassName="space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-medium tracking-tight text-[#141916]">
+              Pemetaan Kebutuhan vs Keinginan (Acuan 50 / 30 / 20)
+            </h2>
+            <p className="text-xs text-[#768079]">
+              Bandingkan porsi pengeluaran wajib dan gaya hidup sepanjang{" "}
+              {formatMonthLabel(selectedMonth)}
+            </p>
+          </div>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F6F7F4] border border-[#141916]/[0.08] px-3 py-1 text-[11px] font-medium text-[#5A655E] self-start sm:self-auto">
+            {analytics.needsWants.hasIncomeBase
+              ? "Diukur terhadap pemasukan bulan ini"
+              : "Diukur terhadap total pengeluaran bulan ini"}
+          </span>
+        </div>
+
+        {/* 50/30/20 Progress Indicators */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          <div className="rounded-xl bg-[#F6F7F4] p-3.5 border border-[#141916]/[0.06] space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-[#141916] inline-flex items-center gap-1.5">
+                <ShieldCheck size={14} weight="duotone" className="text-[#0D6E52]" />
+                <span>Kebutuhan (Target ≤50%)</span>
+              </span>
+              <span
+                className={`font-mono font-semibold tabular-nums ${
+                  analytics.needsWants.hasIncomeBase &&
+                  analytics.needsWants.needsPctOfIncome > 50
+                    ? "text-[#C4781A]"
+                    : "text-[#0D6E52]"
+                }`}
+              >
+                {analytics.needsWants.hasIncomeBase
+                  ? `${analytics.needsWants.needsPctOfIncome}%`
+                  : `${analytics.needsWants.needsShareOfExpense}%`}
+              </span>
+            </div>
+            <div className="h-2 w-full rounded-full bg-[#E5E8E2] overflow-hidden">
+              <div
+                style={{
+                  width: `${Math.min(
+                    100,
+                    analytics.needsWants.hasIncomeBase
+                      ? analytics.needsWants.needsPctOfIncome
+                      : analytics.needsWants.needsShareOfExpense
+                  )}%`,
+                }}
+                className={`h-full rounded-full ${
+                  analytics.needsWants.hasIncomeBase &&
+                  analytics.needsWants.needsPctOfIncome > 50
+                    ? "bg-[#C4781A]"
+                    : "bg-[#0D6E52]"
+                }`}
+              />
+            </div>
+            <p className="text-[11px] text-[#768079] flex items-center justify-between">
+              <span>{analytics.needsWants.needsCount} transaksi</span>
+              <span className="font-mono font-medium text-[#141916] tabular-nums">
+                <MaskedMoney amount={analytics.needsWants.needsAmount} maskLength={5} />
+              </span>
+            </p>
+          </div>
+
+          <div className="rounded-xl bg-[#F6F7F4] p-3.5 border border-[#141916]/[0.06] space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-[#141916] inline-flex items-center gap-1.5">
+                <Sparkle size={14} weight="duotone" className="text-[#C4781A]" />
+                <span>Keinginan (Target ≤30%)</span>
+              </span>
+              <span
+                className={`font-mono font-semibold tabular-nums ${
+                  analytics.needsWants.hasIncomeBase &&
+                  analytics.needsWants.wantsPctOfIncome > 30
+                    ? "text-[#C83E37]"
+                    : "text-[#C4781A]"
+                }`}
+              >
+                {analytics.needsWants.hasIncomeBase
+                  ? `${analytics.needsWants.wantsPctOfIncome}%`
+                  : `${analytics.needsWants.wantsShareOfExpense}%`}
+              </span>
+            </div>
+            <div className="h-2 w-full rounded-full bg-[#E5E8E2] overflow-hidden">
+              <div
+                style={{
+                  width: `${Math.min(
+                    100,
+                    analytics.needsWants.hasIncomeBase
+                      ? analytics.needsWants.wantsPctOfIncome
+                      : analytics.needsWants.wantsShareOfExpense
+                  )}%`,
+                }}
+                className={`h-full rounded-full ${
+                  analytics.needsWants.hasIncomeBase &&
+                  analytics.needsWants.wantsPctOfIncome > 30
+                    ? "bg-[#C83E37]"
+                    : "bg-[#C4781A]"
+                }`}
+              />
+            </div>
+            <p className="text-[11px] text-[#768079] flex items-center justify-between">
+              <span>{analytics.needsWants.wantsCount} transaksi</span>
+              <span className="font-mono font-medium text-[#141916] tabular-nums">
+                <MaskedMoney amount={analytics.needsWants.wantsAmount} maskLength={5} />
+              </span>
+            </p>
+          </div>
+
+          <div className="rounded-xl bg-[#E6F4EF]/65 p-3.5 border border-[#0D6E52]/15 space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-[#0D6E52]">
+                Tabungan / Sisa (Target ≥20%)
+              </span>
+              <span className="font-mono font-semibold text-[#0D6E52] tabular-nums">
+                {analytics.needsWants.hasIncomeBase
+                  ? `${analytics.needsWants.savingsPctOfIncome}%`
+                  : "—"}
+              </span>
+            </div>
+            <div className="h-2 w-full rounded-full bg-white/80 overflow-hidden">
+              <div
+                style={{
+                  width: `${Math.min(
+                    100,
+                    analytics.needsWants.hasIncomeBase
+                      ? analytics.needsWants.savingsPctOfIncome
+                      : 0
+                  )}%`,
+                }}
+                className="h-full rounded-full bg-[#0D6E52]"
+              />
+            </div>
+            <p className="text-[11px] text-[#0D6E52]/85 flex items-center justify-between">
+              <span>
+                {analytics.needsWants.hasIncomeBase
+                  ? analytics.needsWants.savingsPctOfIncome >= 20
+                    ? "Sehat (mencapai target)"
+                    : "Di bawah acuan 20%"
+                  : "Catat pemasukan untuk rasio"}
+              </span>
+              <span className="font-mono font-medium text-[#0D6E52] tabular-nums">
+                <MaskedMoney
+                  amount={Math.max(0, analytics.monthNet)}
+                  maskLength={5}
+                />
+              </span>
+            </p>
+          </div>
+        </div>
+
+        {/* Top Categories Split: Needs vs Wants */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+          <div className="rounded-xl bg-white border border-[#141916]/[0.08] p-4 space-y-2.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-[#0D6E52] inline-flex items-center gap-1.5">
+                <ShieldCheck size={15} weight="duotone" />
+                <span>Pos Kebutuhan Terbesar</span>
+              </span>
+              <span className="font-mono text-[#5A655E] tabular-nums">
+                {analytics.needsWants.needsShareOfExpense}% pengeluaran
+              </span>
+            </div>
+
+            {analytics.needsWants.topNeedCategories.length === 0 ? (
+              <p className="text-xs text-[#768079] py-2">
+                Belum ada pengeluaran berkategori Kebutuhan pada bulan ini.
+              </p>
+            ) : (
+              <div className="divide-y divide-[#141916]/[0.06]">
+                {analytics.needsWants.topNeedCategories.map((item) => (
+                  <div
+                    key={item.category_id}
+                    className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span
+                        style={{
+                          backgroundColor: `${item.color}18`,
+                          color: item.color,
+                        }}
+                        className="w-6 h-6 rounded-md flex items-center justify-center shrink-0"
+                      >
+                        <CategoryIcon name={item.icon} size={13} weight="duotone" />
+                      </span>
+                      <span className="font-medium text-[#141916] truncate">
+                        {item.name}
+                      </span>
+                    </span>
+                    <span className="font-mono font-medium text-[#141916] tabular-nums shrink-0">
+                      <MaskedMoney amount={item.amount} maskLength={5} />
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-xl bg-white border border-[#141916]/[0.08] p-4 space-y-2.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-[#9C5C0E] inline-flex items-center gap-1.5">
+                <Sparkle size={15} weight="duotone" />
+                <span>Pos Keinginan Terbesar</span>
+              </span>
+              <span className="font-mono text-[#5A655E] tabular-nums">
+                {analytics.needsWants.wantsShareOfExpense}% pengeluaran
+              </span>
+            </div>
+
+            {analytics.needsWants.topWantCategories.length === 0 ? (
+              <p className="text-xs text-[#768079] py-2">
+                Belum ada pengeluaran berkategori Keinginan pada bulan ini.
+              </p>
+            ) : (
+              <div className="divide-y divide-[#141916]/[0.06]">
+                {analytics.needsWants.topWantCategories.map((item) => (
+                  <div
+                    key={item.category_id}
+                    className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span
+                        style={{
+                          backgroundColor: `${item.color}18`,
+                          color: item.color,
+                        }}
+                        className="w-6 h-6 rounded-md flex items-center justify-center shrink-0"
+                      >
+                        <CategoryIcon name={item.icon} size={13} weight="duotone" />
+                      </span>
+                      <span className="font-medium text-[#141916] truncate">
+                        {item.name}
+                      </span>
+                    </span>
+                    <span className="font-mono font-medium text-[#141916] tabular-nums shrink-0">
+                      <MaskedMoney amount={item.amount} maskLength={5} />
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </BezelCard>
 
       {/* Charts Row 1 */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">

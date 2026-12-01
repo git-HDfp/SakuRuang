@@ -134,6 +134,8 @@ export const transferWalletSchema = z
   });
 
 // 4. CATEGORY SCHEMAS
+export const expenseNatureSchema = z.enum(["need", "want"]);
+
 export const createCategorySchema = z.object({
   spaceId: z.string().min(1, "Ruang wajib dipilih"),
   name: z
@@ -144,59 +146,87 @@ export const createCategorySchema = z.object({
   type: z.enum(["income", "expense"]),
   icon: z.string().min(1).max(40).default("Tag"),
   color: hexColorSchema.default("#0D6E52"),
+  expenseNature: expenseNatureSchema.default("need"),
+});
+
+export const updateCategorySchema = z.object({
+  id: z.string().min(1, "ID kategori wajib diisi"),
+  spaceId: z.string().min(1, "Ruang wajib dipilih"),
+  name: z
+    .string()
+    .trim()
+    .min(1, "Nama kategori wajib diisi")
+    .max(40, "Nama kategori maksimal 40 karakter"),
+  icon: z.string().min(1).max(40),
+  color: hexColorSchema,
+  expenseNature: expenseNatureSchema.default("need"),
 });
 
 // 5. TRANSACTION SCHEMAS
-export const createTransactionSchema = z
-  .object({
-    spaceId: z.string().min(1, "Ruang wajib dipilih"),
-    type: z.enum(["income", "expense", "transfer"]),
-    walletId: z.string().min(1, "Kantong sumber wajib dipilih"),
-    destinationWalletId: z.string().nullable().optional(),
-    categoryId: z.string().nullable().optional(),
-    amount: z
-      .number()
-      .int("Nominal harus bilangan bulat")
-      .positive("Nominal transaksi harus lebih dari Rp 0")
-      .max(1_000_000_000_000, "Nominal melebihi batas"),
-    occurredAt: dateStringSchema,
-    note: z.string().trim().max(240, "Catatan maksimal 240 karakter").optional(),
-    receiptPath: z
-      .string()
-      .trim()
-      .max(300, "Path bukti tidak valid")
-      .nullable()
-      .optional(),
-    receiptNote: z
-      .string()
-      .trim()
-      .max(200, "Keterangan bukti maksimal 200 karakter")
-      .nullable()
-      .optional(),
-  })
-  .superRefine((val, ctx) => {
-    if (val.type === "transfer") {
-      if (!val.destinationWalletId) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: "Kantong tujuan wajib dipilih untuk transfer",
-          path: ["destinationWalletId"],
-        });
-      } else if (val.destinationWalletId === val.walletId) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: "Kantong tujuan tidak boleh sama dengan kantong asal",
-          path: ["destinationWalletId"],
-        });
-      }
-    } else if (!val.categoryId) {
+const transactionFieldsSchema = z.object({
+  spaceId: z.string().min(1, "Ruang wajib dipilih"),
+  type: z.enum(["income", "expense", "transfer"]),
+  walletId: z.string().min(1, "Kantong sumber wajib dipilih"),
+  destinationWalletId: z.string().nullable().optional(),
+  categoryId: z.string().nullable().optional(),
+  amount: z
+    .number()
+    .int("Nominal harus bilangan bulat")
+    .positive("Nominal transaksi harus lebih dari Rp 0")
+    .max(1_000_000_000_000, "Nominal melebihi batas"),
+  occurredAt: dateStringSchema,
+  note: z.string().trim().max(240, "Catatan maksimal 240 karakter").optional(),
+  receiptPath: z
+    .string()
+    .trim()
+    .max(300, "Path bukti tidak valid")
+    .nullable()
+    .optional(),
+  receiptNote: z
+    .string()
+    .trim()
+    .max(200, "Keterangan bukti maksimal 200 karakter")
+    .nullable()
+    .optional(),
+  expenseNature: expenseNatureSchema.nullable().optional(),
+});
+
+function refineTransactionFields(
+  val: z.infer<typeof transactionFieldsSchema>,
+  ctx: z.RefinementCtx
+) {
+  if (val.type === "transfer") {
+    if (!val.destinationWalletId) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: "Kategori wajib dipilih",
-        path: ["categoryId"],
+        message: "Kantong tujuan wajib dipilih untuk transfer",
+        path: ["destinationWalletId"],
+      });
+    } else if (val.destinationWalletId === val.walletId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Kantong tujuan tidak boleh sama dengan kantong asal",
+        path: ["destinationWalletId"],
       });
     }
-  });
+  } else if (!val.categoryId) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Kategori wajib dipilih",
+      path: ["categoryId"],
+    });
+  }
+}
+
+export const createTransactionSchema = transactionFieldsSchema.superRefine(
+  refineTransactionFields
+);
+
+export const updateTransactionSchema = transactionFieldsSchema
+  .extend({
+    id: z.string().min(1, "ID transaksi wajib diisi"),
+  })
+  .superRefine(refineTransactionFields);
 
 // 6. BUDGET SCHEMAS
 export const upsertBudgetSchema = z.object({
