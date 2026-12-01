@@ -160,6 +160,9 @@ export function TransactionsClient({
     for (const tx of filtered) {
       if (tx.type === "income") income += tx.amount;
       else if (tx.type === "expense") expense += tx.amount;
+      else if (tx.type === "transfer" && tx.admin_fee > 0) {
+        expense += tx.admin_fee;
+      }
     }
     return { income, expense, net: income - expense };
   }, [filtered]);
@@ -421,6 +424,9 @@ export function TransactionsClient({
             const dailyDelta = items.reduce((acc, tx) => {
               if (tx.type === "income") return acc + tx.amount;
               if (tx.type === "expense") return acc - tx.amount;
+              if (tx.type === "transfer" && tx.admin_fee > 0) {
+                return acc - tx.admin_fee;
+              }
               return acc;
             }, 0);
 
@@ -472,6 +478,11 @@ export function TransactionsClient({
                                 {tx.expense_nature === "want"
                                   ? "Keinginan"
                                   : "Kebutuhan"}
+                              </span>
+                            )}
+                            {tx.type === "transfer" && tx.admin_fee > 0 && (
+                              <span className="shrink-0 rounded-full bg-[#2B5B84]/12 text-[#2B5B84] px-2 py-0.5 text-[10px] font-mono font-semibold tabular-nums">
+                                Admin {formatIDR(tx.admin_fee)}
                               </span>
                             )}
                           </div>
@@ -656,6 +667,16 @@ export function TransactionsClient({
                       ? "danger"
                       : "default",
                 },
+                ...(deletingTx.type === "transfer" && deletingTx.admin_fee > 0
+                  ? [
+                      {
+                        label: "Biaya admin",
+                        value: formatIDR(deletingTx.admin_fee),
+                        mono: true,
+                        tone: "danger" as const,
+                      },
+                    ]
+                  : []),
                 {
                   label: "Kantong",
                   value: deletingTx.destination_wallet_name

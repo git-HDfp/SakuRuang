@@ -56,6 +56,13 @@ const WALLET_COLORS = [
   "#8C6D46",
 ];
 
+const TRANSFER_FEE_PRESETS = [
+  { label: "Gratis", value: 0 },
+  { label: "Rp 1.000", value: 1000 },
+  { label: "Rp 2.500", value: 2500 },
+  { label: "Rp 6.500", value: 6500 },
+];
+
 export function WalletsClient({ session }: { session: AppSessionContext }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -96,6 +103,7 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
     session.wallets[1]?.id ?? session.wallets[0]?.id ?? ""
   );
   const [transferAmount, setTransferAmount] = useState<number>(0);
+  const [transferAdminFee, setTransferAdminFee] = useState<number>(0);
   const [transferDate, setTransferDate] = useState<string>(getTodayISO());
   const [transferNote, setTransferNote] = useState<string>("");
 
@@ -315,6 +323,7 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
         sourceWalletId,
         destinationWalletId,
         amount: transferAmount,
+        adminFee: transferAdminFee,
         occurredAt: transferDate,
         note: transferNote,
       });
@@ -326,6 +335,7 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
 
       setTransferOpen(false);
       setTransferAmount(0);
+      setTransferAdminFee(0);
       setTransferNote("");
       router.refresh();
     });
@@ -380,6 +390,7 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
                 setSourceWalletId(session.wallets[0]?.id ?? "");
                 setDestinationWalletId(session.wallets[1]?.id ?? "");
                 setTransferAmount(0);
+                setTransferAdminFee(0);
                 setTransferDate(getTodayISO());
                 setTransferNote("");
                 setErrorMsg(null);
@@ -1218,6 +1229,72 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
             onChange={setTransferAmount}
             label="Nominal Transfer (Kalkulator Aktif)"
           />
+
+          <div className="rounded-xl bg-[#F6F7F4] p-3.5 border border-[#141916]/[0.08] space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="tf-admin-fee"
+                className="text-xs font-medium text-[#141916]"
+              >
+                Biaya Admin Transfer (Rp)
+              </label>
+              <span className="text-[11px] text-[#768079]">
+                Default Rp 0 · dipotong dari kantong asal
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative flex-1 min-w-[140px]">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-[#5A655E]">
+                  Rp
+                </span>
+                <input
+                  id="tf-admin-fee"
+                  type="number"
+                  min={0}
+                  step={500}
+                  value={transferAdminFee}
+                  onChange={(e) =>
+                    setTransferAdminFee(
+                      Math.max(0, Math.trunc(Number(e.target.value) || 0))
+                    )
+                  }
+                  className="min-h-[40px] w-full rounded-lg bg-white pl-9 pr-3 py-1.5 font-mono text-xs font-medium text-[#141916] ring-1 ring-[#141916]/12 focus:outline-none focus:ring-2 focus:ring-[#0D6E52] tabular-nums"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {TRANSFER_FEE_PRESETS.map((preset) => (
+                  <button
+                    key={preset.value}
+                    type="button"
+                    onClick={() => setTransferAdminFee(preset.value)}
+                    className={`min-h-[34px] rounded-lg px-2.5 py-1 text-[11px] font-mono font-medium transition-colors cursor-pointer tabular-nums ${
+                      transferAdminFee === preset.value
+                        ? "bg-[#0D6E52] text-white"
+                        : "bg-white hover:bg-[#EFEFE9] text-[#5A655E] ring-1 ring-[#141916]/10"
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {transferAmount > 0 && transferAdminFee > 0 && (
+              <div className="pt-2 border-t border-[#141916]/[0.07] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="text-[#5A655E]">
+                  Total terpotong dari kantong asal
+                </span>
+                <span className="font-mono font-semibold text-[#141916] tabular-nums">
+                  {formatIDR(transferAmount + transferAdminFee)}{" "}
+                  <span className="font-normal text-[#768079]">
+                    (diterima tujuan {formatIDR(transferAmount)})
+                  </span>
+                </span>
+              </div>
+            )}
+          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="flex flex-col gap-1.5">

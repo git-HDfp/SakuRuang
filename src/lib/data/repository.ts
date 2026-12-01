@@ -353,7 +353,7 @@ async function fetchSpaceTransactions(
   // Reuse per-request cached space wallets, categories, and member profiles!
   const [txRes, wallets, categories, members] = await Promise.all([
     buildQueryWithColumns(
-      "id, space_id, wallet_id, destination_wallet_id, category_id, type, amount, note, occurred_at, receipt_path, receipt_note, expense_nature, created_by, created_at"
+      "id, space_id, wallet_id, destination_wallet_id, category_id, type, amount, admin_fee, note, occurred_at, receipt_path, receipt_note, expense_nature, created_by, created_at"
     ),
     getSpaceWalletsAll(spaceId),
     getSpaceCategoriesAll(spaceId),
@@ -368,6 +368,7 @@ async function fetchSpaceTransactions(
     category_id: string | null;
     type: "income" | "expense" | "transfer";
     amount: number | string;
+    admin_fee?: number | string | null;
     note: string | null;
     occurred_at: string;
     receipt_path?: string | null;
@@ -379,18 +380,26 @@ async function fetchSpaceTransactions(
 
   let txs: RawTxRow[] = [];
   if (txRes.error) {
-    // Fallback 1: migrasi 0004 belum dijalankan, tapi 0002 sudah
-    const fallback0002 = await buildQueryWithColumns(
-      "id, space_id, wallet_id, destination_wallet_id, category_id, type, amount, note, occurred_at, receipt_path, receipt_note, created_by, created_at"
+    // Fallback 1: migrasi 0005 (admin_fee) belum dijalankan, tapi 0004 sudah
+    const fallback0004 = await buildQueryWithColumns(
+      "id, space_id, wallet_id, destination_wallet_id, category_id, type, amount, note, occurred_at, receipt_path, receipt_note, expense_nature, created_by, created_at"
     );
-    if (fallback0002.error) {
-      // Fallback 2: migrasi 0002 juga belum dijalankan
-      const fallback0001 = await buildQueryWithColumns(
-        "id, space_id, wallet_id, destination_wallet_id, category_id, type, amount, note, occurred_at, created_by, created_at"
+    if (fallback0004.error) {
+      // Fallback 2: migrasi 0004 belum dijalankan, tapi 0002 sudah
+      const fallback0002 = await buildQueryWithColumns(
+        "id, space_id, wallet_id, destination_wallet_id, category_id, type, amount, note, occurred_at, receipt_path, receipt_note, created_by, created_at"
       );
-      txs = (fallback0001.data ?? []) as unknown as RawTxRow[];
+      if (fallback0002.error) {
+        // Fallback 3: migrasi 0002 juga belum dijalankan
+        const fallback0001 = await buildQueryWithColumns(
+          "id, space_id, wallet_id, destination_wallet_id, category_id, type, amount, note, occurred_at, created_by, created_at"
+        );
+        txs = (fallback0001.data ?? []) as unknown as RawTxRow[];
+      } else {
+        txs = (fallback0002.data ?? []) as unknown as RawTxRow[];
+      }
     } else {
-      txs = (fallback0002.data ?? []) as unknown as RawTxRow[];
+      txs = (fallback0004.data ?? []) as unknown as RawTxRow[];
     }
   } else {
     txs = (txRes.data ?? []) as unknown as RawTxRow[];
@@ -421,6 +430,8 @@ async function fetchSpaceTransactions(
     return {
       ...tx,
       amount: Number(tx.amount),
+      admin_fee:
+        tx.type === "transfer" ? Math.max(0, Number(tx.admin_fee ?? 0)) : 0,
       receipt_path: tx.receipt_path ?? null,
       receipt_note: tx.receipt_note ?? null,
       expense_nature: resolvedNature,
@@ -641,9 +652,11 @@ export const getSpaceAnalytics = cache(
       const income = inMonth
         .filter((t) => t.type === "income")
         .reduce((acc, t) => acc + t.amount, 0);
-      const expense = inMonth
-        .filter((t) => t.type === "expense")
-        .reduce((acc, t) => acc + t.amount, 0);
+      const expense = inMonth.reduce((acc, t) => {
+        if (t.type === "expense") return acc + t.amount;
+        if (t.type === "transfer" && t.admin_fee > 0) return acc + t.admin_fee;
+        return acc;
+      }, 0);
       return {
         month: mKey,
         label: formatShortMonthLabel(mKey),
@@ -657,9 +670,11 @@ export const getSpaceAnalytics = cache(
     const monthIncome = monthTxs
       .filter((t) => t.type === "income")
       .reduce((acc, t) => acc + t.amount, 0);
-    const monthExpense = monthTxs
-      .filter((t) => t.type === "expense")
-      .reduce((acc, t) => acc + t.amount, 0);
+    const monthExpense = monthTxs.reduce((acc, t) => {
+      if (t.type === "expense") return acc + t.amount;
+      if (t.type === "transfer" && t.admin_fee > 0) return acc + t.admin_fee;
+      return acc;
+    }, 0);
     const monthNet = monthIncome - monthExpense;
     const savingsRate =
       monthIncome > 0
@@ -694,6 +709,25 @@ export const getSpaceAnalytics = cache(
     >();
 
     for (const tx of monthTxs) {
+      if (tx.type === "transfer" && tx.admin_fee > 0) {
+        needsAmount += tx.admin_fee;
+        needsCount += 1;
+        const feeId = "transfer-admin-fee";
+        const existingFeeNeed = needCatTotals.get(feeId);
+        if (existingFeeNeed) {
+          existingFeeNeed.amount += tx.admin_fee;
+        } else {
+          needCatTotals.set(feeId, {
+            category_id: feeId,
+            name: "Biaya Admin Transfer",
+            icon: "ArrowsLeftRight",
+            color: "#2B5B84",
+            amount: tx.admin_fee,
+          });
+        }
+        continue;
+      }
+
       if (tx.type !== "expense") continue;
       const cid = tx.category_id ?? "uncategorized";
       const nature: ExpenseNature = tx.expense_nature === "want" ? "want" : "need";
@@ -801,9 +835,11 @@ export const getSpaceAnalytics = cache(
       const dayTxs = monthTxs.filter(
         (t) => t.occurred_at.slice(0, 10) === dateKey
       );
-      const expense = dayTxs
-        .filter((t) => t.type === "expense")
-        .reduce((acc, t) => acc + t.amount, 0);
+      const expense = dayTxs.reduce((acc, t) => {
+        if (t.type === "expense") return acc + t.amount;
+        if (t.type === "transfer" && t.admin_fee > 0) return acc + t.admin_fee;
+        return acc;
+      }, 0);
       const income = dayTxs
         .filter((t) => t.type === "income")
         .reduce((acc, t) => acc + t.amount, 0);

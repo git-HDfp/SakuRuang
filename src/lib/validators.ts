@@ -125,6 +125,12 @@ export const transferWalletSchema = z
       .int()
       .positive("Nominal transfer harus lebih dari Rp 0")
       .max(1_000_000_000_000, "Nominal terlalu besar"),
+    adminFee: z
+      .number()
+      .int("Biaya admin harus bilangan bulat")
+      .min(0, "Biaya admin tidak boleh negatif")
+      .max(100_000_000, "Biaya admin melebihi batas")
+      .default(0),
     occurredAt: dateStringSchema,
     note: z.string().trim().max(200, "Catatan maksimal 200 karakter").optional(),
   })
@@ -174,6 +180,12 @@ const transactionFieldsSchema = z.object({
     .int("Nominal harus bilangan bulat")
     .positive("Nominal transaksi harus lebih dari Rp 0")
     .max(1_000_000_000_000, "Nominal melebihi batas"),
+  adminFee: z
+    .number()
+    .int("Biaya admin harus bilangan bulat")
+    .min(0, "Biaya admin tidak boleh negatif")
+    .max(100_000_000, "Biaya admin melebihi batas")
+    .default(0),
   occurredAt: dateStringSchema,
   note: z.string().trim().max(240, "Catatan maksimal 240 karakter").optional(),
   receiptPath: z

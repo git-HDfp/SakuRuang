@@ -96,6 +96,7 @@ export interface Transaction {
   category_id: string | null;
   type: TransactionType;
   amount: number;
+  admin_fee: number;
   note: string | null;
   occurred_at: string;
   receipt_path: string | null;

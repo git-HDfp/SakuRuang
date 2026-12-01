@@ -522,6 +522,11 @@ export function DashboardClient({
                               : "Kebutuhan"}
                           </span>
                         )}
+                        {tx.type === "transfer" && tx.admin_fee > 0 && (
+                          <span className="shrink-0 rounded-full bg-[#2B5B84]/12 text-[#2B5B84] px-1.5 py-0.5 text-[10px] font-mono font-semibold tabular-nums">
+                            Admin {formatIDR(tx.admin_fee)}
+                          </span>
+                        )}
                       </div>
                       <p className="text-[11px] text-[#768079] truncate">
                         {tx.category_name} · {tx.wallet_name}

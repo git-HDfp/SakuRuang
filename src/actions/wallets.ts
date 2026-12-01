@@ -411,10 +411,14 @@ export async function transferBetweenWalletsAction(input: {
   sourceWalletId: string;
   destinationWalletId: string;
   amount: number;
+  adminFee?: number;
   occurredAt: string;
   note?: string;
 }): Promise<ActionResult<{ transactionId: string }>> {
-  const parsed = transferWalletSchema.safeParse(input);
+  const parsed = transferWalletSchema.safeParse({
+    ...input,
+    adminFee: input.adminFee ?? 0,
+  });
   if (!parsed.success) {
     return {
       ok: false,
@@ -436,6 +440,7 @@ export async function transferBetweenWalletsAction(input: {
     categoryId: null,
     type: "transfer",
     amount: parsed.data.amount,
+    adminFee: parsed.data.adminFee,
     note: parsed.data.note || "Transfer antar kantong",
     occurredAt: parsed.data.occurredAt,
   });

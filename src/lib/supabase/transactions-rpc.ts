@@ -8,6 +8,7 @@ export interface AtomicTransactionRpcInput {
   categoryId: string | null;
   type: TransactionType;
   amount: number;
+  adminFee?: number;
   note: string | null;
   occurredAt: string;
   receiptPath?: string | null;
@@ -23,6 +24,7 @@ export interface AtomicUpdateTransactionRpcInput {
   categoryId: string | null;
   type: TransactionType;
   amount: number;
+  adminFee?: number;
   note: string | null;
   occurredAt: string;
   receiptPath?: string | null;
@@ -39,6 +41,7 @@ function isMissingRpcSignatureError(
   return (
     code === "PGRST202" ||
     msg.includes("could not find the function") ||
+    msg.includes("p_admin_fee") ||
     msg.includes("p_expense_nature") ||
     msg.includes("p_receipt_path")
   );
@@ -53,6 +56,7 @@ function isMissingColumnError(
   return (
     code === "42703" ||
     code === "PGRST204" ||
+    msg.includes("admin_fee") ||
     msg.includes("expense_nature") ||
     msg.includes("receipt_path") ||
     msg.includes("column")
@@ -61,7 +65,7 @@ function isMissingColumnError(
 
 /**
  * Memanggil RPC `create_transaction_atomic` secara aman lintas versi migrasi
- * (11 argumen di 0004, 10 argumen di 0002, atau 8 argumen di 0001).
+ * (12 argumen di 0005, 11 argumen di 0004, 10 argumen di 0002, atau 8 argumen di 0001).
  */
 export async function callCreateTransactionAtomic(
   supabase: SupabaseClient,
@@ -78,9 +82,40 @@ export async function callCreateTransactionAtomic(
     p_occurred_at: input.occurredAt,
   };
 
+  const fee =
+    input.type === "transfer" ? Math.max(0, input.adminFee ?? 0) : 0;
   const hasReceipt = Boolean(input.receiptPath || input.receiptNote);
 
-  // 1. Coba signature 11-argumen (migrasi 0004)
+  // 1. Coba signature 12-argumen (migrasi 0005 dengan p_admin_fee)
+  const attempt12 = await supabase.rpc("create_transaction_atomic", {
+    ...basePayload,
+    p_receipt_path: input.receiptPath ?? null,
+    p_receipt_note: input.receiptNote ?? null,
+    p_expense_nature:
+      input.type === "expense" ? input.expenseNature ?? null : null,
+    p_admin_fee: fee,
+  });
+
+  if (!attempt12.error && attempt12.data) {
+    return { data: String(attempt12.data), error: null };
+  }
+
+  if (!isMissingRpcSignatureError(attempt12.error)) {
+    return {
+      data: null,
+      error: attempt12.error?.message ?? "Gagal menyimpan transaksi",
+    };
+  }
+
+  if (fee > 0) {
+    return {
+      data: null,
+      error:
+        "Kolom biaya admin transfer belum aktif di database. Jalankan SQL migrasi 0005_transfer_admin_fee.sql di Supabase SQL Editor terlebih dahulu.",
+    };
+  }
+
+  // 2. Fallback ke signature 11-argumen (migrasi 0004)
   const attempt11 = await supabase.rpc("create_transaction_atomic", {
     ...basePayload,
     p_receipt_path: input.receiptPath ?? null,
@@ -100,7 +135,7 @@ export async function callCreateTransactionAtomic(
     };
   }
 
-  // 2. Fallback ke signature 10-argumen (migrasi 0002)
+  // 3. Fallback ke signature 10-argumen (migrasi 0002)
   const attempt10 = await supabase.rpc("create_transaction_atomic", {
     ...basePayload,
     p_receipt_path: input.receiptPath ?? null,
@@ -118,7 +153,7 @@ export async function callCreateTransactionAtomic(
     };
   }
 
-  // 3. Fallback ke signature 8-argumen (migrasi 0001)
+  // 4. Fallback ke signature 8-argumen (migrasi 0001)
   if (hasReceipt) {
     return {
       data: null,
@@ -139,14 +174,51 @@ export async function callCreateTransactionAtomic(
 }
 
 /**
- * Memanggil RPC `update_transaction_atomic` (migrasi 0004), dengan fallback aman
+ * Memanggil RPC `update_transaction_atomic` (migrasi 0005/0004), dengan fallback aman
  * bila RPC belum dijalankan di database agar fitur edit transaksi tetap berjalan.
  */
 export async function callUpdateTransactionAtomic(
   supabase: SupabaseClient,
   input: AtomicUpdateTransactionRpcInput
 ): Promise<{ error: string | null }> {
-  const rpcRes = await supabase.rpc("update_transaction_atomic", {
+  const fee =
+    input.type === "transfer" ? Math.max(0, input.adminFee ?? 0) : 0;
+
+  // 1. Coba signature 12-argumen (migrasi 0005 dengan p_admin_fee)
+  const rpc12 = await supabase.rpc("update_transaction_atomic", {
+    p_transaction_id: input.transactionId,
+    p_wallet_id: input.walletId,
+    p_destination_wallet_id:
+      input.type === "transfer" ? input.destinationWalletId : null,
+    p_category_id: input.type === "transfer" ? null : input.categoryId,
+    p_type: input.type,
+    p_amount: input.amount,
+    p_note: input.note,
+    p_occurred_at: input.occurredAt,
+    p_receipt_path: input.receiptPath ?? null,
+    p_receipt_note: input.receiptNote ?? null,
+    p_expense_nature:
+      input.type === "expense" ? input.expenseNature ?? null : null,
+    p_admin_fee: fee,
+  });
+
+  if (!rpc12.error) {
+    return { error: null };
+  }
+
+  if (!isMissingRpcSignatureError(rpc12.error)) {
+    return { error: rpc12.error.message || "Gagal memperbarui transaksi" };
+  }
+
+  if (fee > 0) {
+    return {
+      error:
+        "Kolom biaya admin transfer belum aktif di database. Jalankan SQL migrasi 0005_transfer_admin_fee.sql di Supabase SQL Editor terlebih dahulu.",
+    };
+  }
+
+  // 2. Fallback ke signature 11-argumen (migrasi 0004)
+  const rpc11 = await supabase.rpc("update_transaction_atomic", {
     p_transaction_id: input.transactionId,
     p_wallet_id: input.walletId,
     p_destination_wallet_id:
@@ -162,16 +234,15 @@ export async function callUpdateTransactionAtomic(
       input.type === "expense" ? input.expenseNature ?? null : null,
   });
 
-  if (!rpcRes.error) {
+  if (!rpc11.error) {
     return { error: null };
   }
 
-  if (!isMissingRpcSignatureError(rpcRes.error)) {
-    return { error: rpcRes.error.message || "Gagal memperbarui transaksi" };
+  if (!isMissingRpcSignatureError(rpc11.error)) {
+    return { error: rpc11.error.message || "Gagal memperbarui transaksi" };
   }
 
-  // Fallback jika migrasi 0004 belum dijalankan di Supabase:
-  // Hitung selisih saldo secara terukur dan update transaksi + kantong
+  // 3. Fallback non-RPC jika migrasi 0004 belum dijalankan di Supabase
   const { data: oldTx, error: oldErr } = await supabase
     .from("transactions")
     .select(
@@ -265,7 +336,6 @@ export async function callUpdateTransactionAtomic(
     };
   }
 
-  // Terapkan delta saldo ke setiap kantong yang terdampak
   const affectedIds = Array.from(walletDeltas.keys());
   if (affectedIds.length > 0) {
     const { data: walletRows, error: wFetchErr } = await supabase
@@ -275,7 +345,9 @@ export async function callUpdateTransactionAtomic(
       .in("id", affectedIds);
 
     if (wFetchErr || !walletRows) {
-      return { error: "Transaksi tersimpan, tetapi gagal memperbarui saldo kantong" };
+      return {
+        error: "Transaksi tersimpan, tetapi gagal memperbarui saldo kantong",
+      };
     }
 
     for (const row of walletRows) {

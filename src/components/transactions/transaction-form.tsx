@@ -46,6 +46,13 @@ const CATEGORY_COLORS = [
   "#8C6D46",
 ];
 
+const ADMIN_FEE_PRESETS = [
+  { label: "Gratis", value: 0 },
+  { label: "Rp 1.000", value: 1000 },
+  { label: "Rp 2.500", value: 2500 },
+  { label: "Rp 6.500", value: 6500 },
+];
+
 export function TransactionForm({
   spaceId,
   wallets,
@@ -69,6 +76,9 @@ export function TransactionForm({
   const initialType: TransactionType = initialTransaction?.type ?? defaultType;
   const [type, setType] = useState<TransactionType>(initialType);
   const [amount, setAmount] = useState<number>(initialTransaction?.amount ?? 0);
+  const [adminFee, setAdminFee] = useState<number>(
+    initialTransaction?.admin_fee ?? 0
+  );
   const [walletId, setWalletId] = useState<string>(
     initialTransaction?.wallet_id ?? wallets[0]?.id ?? ""
   );
@@ -282,6 +292,7 @@ export function TransactionForm({
             type === "transfer" ? destinationWalletId : null,
           categoryId: activeCatId,
           amount,
+          adminFee: type === "transfer" ? adminFee : 0,
           occurredAt,
           note,
           receiptPath: finalReceiptPath,
@@ -302,6 +313,7 @@ export function TransactionForm({
             type === "transfer" ? destinationWalletId : null,
           categoryId: activeCatId,
           amount,
+          adminFee: type === "transfer" ? adminFee : 0,
           occurredAt,
           note,
           receiptPath: finalReceiptPath,
@@ -462,6 +474,77 @@ export function TransactionForm({
           </div>
         )}
       </div>
+
+      {/* Transfer Admin Fee (Default Rp 0, editable) */}
+      {type === "transfer" && (
+        <div className="rounded-xl bg-[#F6F7F4] p-3.5 border border-[#141916]/[0.08] space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="tx-admin-fee"
+              className="text-xs font-medium text-[#141916]"
+            >
+              Biaya admin transfer (opsional)
+            </label>
+            <span className="text-[11px] text-[#768079]">
+              Default Rp 0 · dipotong dari kantong asal
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[140px]">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-[#5A655E]">
+                Rp
+              </span>
+              <input
+                id="tx-admin-fee"
+                type="number"
+                min={0}
+                step={500}
+                value={adminFee}
+                onChange={(e) => {
+                  const parsed = Math.max(
+                    0,
+                    Math.trunc(Number(e.target.value) || 0)
+                  );
+                  setAdminFee(parsed);
+                }}
+                className="min-h-[40px] w-full rounded-lg bg-white pl-9 pr-3 py-1.5 font-mono text-xs font-medium text-[#141916] border border-[#141916]/[0.1] focus:outline-none focus:border-[#0D6E52] tabular-nums"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {ADMIN_FEE_PRESETS.map((preset) => (
+                <button
+                  key={preset.value}
+                  type="button"
+                  onClick={() => setAdminFee(preset.value)}
+                  className={`min-h-[34px] rounded-lg px-2.5 py-1 text-[11px] font-mono font-medium transition-colors cursor-pointer tabular-nums ${
+                    adminFee === preset.value
+                      ? "bg-[#0D6E52] text-white"
+                      : "bg-white hover:bg-[#EFEFE9] text-[#5A655E] border border-[#141916]/[0.09]"
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {amount > 0 && adminFee > 0 && (
+            <div className="pt-2 border-t border-[#141916]/[0.07] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span className="text-[#5A655E]">
+                Total terpotong dari kantong asal
+              </span>
+              <span className="font-mono font-semibold text-[#141916] tabular-nums">
+                {formatIDR(amount + adminFee)}{" "}
+                <span className="font-normal text-[#768079]">
+                  (masuk tujuan {formatIDR(amount)})
+                </span>
+              </span>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Category Selector (for Expense / Income) */}
       {type !== "transfer" && (

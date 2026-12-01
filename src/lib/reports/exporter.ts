@@ -185,14 +185,22 @@ export function buildFinancialReportPayload(params: {
       flow.outflow += tx.amount;
       walletFlowMap.set(tx.wallet_id, flow);
     } else if (tx.type === "transfer") {
+      const fee = Math.max(0, tx.admin_fee ?? 0);
       totalTransfer += tx.amount;
       transferAmount = tx.amount;
+
+      if (fee > 0) {
+        totalExpense += fee;
+        debitExpense = fee;
+        runningNet -= fee;
+        dayBucket.expense += fee;
+      }
 
       const srcFlow = walletFlowMap.get(tx.wallet_id) ?? {
         inflow: 0,
         outflow: 0,
       };
-      srcFlow.outflow += tx.amount;
+      srcFlow.outflow += tx.amount + fee;
       walletFlowMap.set(tx.wallet_id, srcFlow);
 
       if (tx.destination_wallet_id) {
@@ -227,8 +235,11 @@ export function buildFinancialReportPayload(params: {
       i + 1
     ).padStart(3, "0")}`;
 
+    const baseDesc = tx.note || tx.category_name || "Mutasi Antar Kantong";
     const description =
-      tx.note || tx.category_name || "Mutasi Antar Kantong";
+      tx.type === "transfer" && (tx.admin_fee ?? 0) > 0
+        ? `${baseDesc} (biaya admin ${formatIDR(tx.admin_fee)})`
+        : baseDesc;
     const categoryName =
       tx.type === "transfer"
         ? "Transfer Antar Kantong"

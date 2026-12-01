@@ -26,13 +26,17 @@ export async function createTransactionAction(input: {
   destinationWalletId?: string | null;
   categoryId?: string | null;
   amount: number;
+  adminFee?: number;
   occurredAt: string;
   note?: string;
   receiptPath?: string | null;
   receiptNote?: string | null;
   expenseNature?: ExpenseNature | null;
 }): Promise<ActionResult<{ transactionId: string }>> {
-  const parsed = createTransactionSchema.safeParse(input);
+  const parsed = createTransactionSchema.safeParse({
+    ...input,
+    adminFee: input.type === "transfer" ? input.adminFee ?? 0 : 0,
+  });
   if (!parsed.success) {
     return {
       ok: false,
@@ -69,6 +73,7 @@ export async function createTransactionAction(input: {
       parsed.data.type === "transfer" ? null : parsed.data.categoryId ?? null,
     type: parsed.data.type,
     amount: parsed.data.amount,
+    adminFee: parsed.data.type === "transfer" ? parsed.data.adminFee : 0,
     note: parsed.data.note || null,
     occurredAt: parsed.data.occurredAt,
     receiptPath: cleanReceiptPath,
@@ -102,13 +107,17 @@ export async function updateTransactionAction(input: {
   destinationWalletId?: string | null;
   categoryId?: string | null;
   amount: number;
+  adminFee?: number;
   occurredAt: string;
   note?: string;
   receiptPath?: string | null;
   receiptNote?: string | null;
   expenseNature?: ExpenseNature | null;
 }): Promise<ActionResult> {
-  const parsed = updateTransactionSchema.safeParse(input);
+  const parsed = updateTransactionSchema.safeParse({
+    ...input,
+    adminFee: input.type === "transfer" ? input.adminFee ?? 0 : 0,
+  });
   if (!parsed.success) {
     return {
       ok: false,
@@ -159,6 +168,7 @@ export async function updateTransactionAction(input: {
       parsed.data.type === "transfer" ? null : parsed.data.categoryId ?? null,
     type: parsed.data.type,
     amount: parsed.data.amount,
+    adminFee: parsed.data.type === "transfer" ? parsed.data.adminFee : 0,
     note: parsed.data.note || null,
     occurredAt: parsed.data.occurredAt,
     receiptPath: cleanReceiptPath,
