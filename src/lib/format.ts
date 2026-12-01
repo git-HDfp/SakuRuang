@@ -87,7 +87,9 @@ export function formatRelativeDateHeading(isoDate: string): string {
   }
   const yesterdayDate = new Date();
   yesterdayDate.setDate(yesterdayDate.getDate() - 1);
-  const yesterdayISO = yesterdayDate.toISOString().slice(0, 10);
+  const yesterdayISO = `${yesterdayDate.getFullYear()}-${String(
+    yesterdayDate.getMonth() + 1
+  ).padStart(2, "0")}-${String(yesterdayDate.getDate()).padStart(2, "0")}`;
   if (isoDate.slice(0, 10) === yesterdayISO) {
     return `Kemarin · ${formatDateID(isoDate)}`;
   }

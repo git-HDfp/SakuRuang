@@ -11,7 +11,7 @@ import {
 } from "@phosphor-icons/react";
 import { BezelCard } from "@/components/ui/bezel-card";
 import { CategoryIcon } from "@/components/ui/category-icon";
-import { EmptyState } from "@/components/ui/empty-state";
+import { EmptyState, ErrorBanner } from "@/components/ui/empty-state";
 import { ModalSheet } from "@/components/ui/modal-sheet";
 import { AmountCalculator } from "@/components/calculator/amount-calculator";
 import { deleteBudgetAction, upsertBudgetAction } from "@/actions/budgets";
@@ -47,6 +47,8 @@ export function BudgetsClient({
   );
   const [amountLimit, setAmountLimit] = useState<number>(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [pageError, setPageError] = useState<string | null>(null);
+  const [modalKey, setModalKey] = useState(0);
 
   const totalLimit = budgets.reduce((acc, b) => acc + b.amount_limit, 0);
   const totalSpent = budgets.reduce((acc, b) => acc + b.spent, 0);
@@ -60,6 +62,7 @@ export function BudgetsClient({
     setCategoryId(expenseCategories[0]?.id ?? "");
     setAmountLimit(0);
     setErrorMsg(null);
+    setModalKey((k) => k + 1);
     setModalOpen(true);
   }
 
@@ -67,6 +70,7 @@ export function BudgetsClient({
     setCategoryId(budget.category_id);
     setAmountLimit(budget.amount_limit);
     setErrorMsg(null);
+    setModalKey((k) => k + 1);
     setModalOpen(true);
   }
 
@@ -93,8 +97,13 @@ export function BudgetsClient({
   }
 
   function handleDeleteBudget(id: string) {
+    setPageError(null);
     startTransition(async () => {
-      await deleteBudgetAction(id);
+      const res = await deleteBudgetAction(id);
+      if (!res.ok) {
+        setPageError(res.error);
+        return;
+      }
       router.refresh();
     });
   }
@@ -141,6 +150,10 @@ export function BudgetsClient({
       </div>
 
       {/* Overall Monthly Budget Summary Card */}
+      {pageError && (
+        <ErrorBanner message={pageError} onRetry={() => setPageError(null)} />
+      )}
+
       <BezelCard innerClassName="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="rounded-2xl bg-[#F6F7F4] p-4 ring-1 ring-[#141916]/[0.05]">
@@ -380,6 +393,7 @@ export function BudgetsClient({
           </div>
 
           <AmountCalculator
+            key={`budget-calc-${modalKey}`}
             value={amountLimit}
             onChange={setAmountLimit}
             label="Batas Anggaran Bulanan (Rp)"
@@ -387,7 +401,7 @@ export function BudgetsClient({
 
           <button
             type="submit"
-            disabled={isPending || amountLimit <= 0}
+            disabled={isPending || amountLimit <= 0 || !categoryId}
             className="min-h-[44px] w-full rounded-lg bg-[#0D6E52] hover:bg-[#095740] disabled:opacity-50 text-white px-5 py-2.5 text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
           >
             <Check size={17} weight="bold" />

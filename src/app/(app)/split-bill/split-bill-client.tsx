@@ -12,7 +12,7 @@ import {
   WarningCircle,
 } from "@phosphor-icons/react";
 import { BezelCard } from "@/components/ui/bezel-card";
-import { EmptyState } from "@/components/ui/empty-state";
+import { EmptyState, ErrorBanner } from "@/components/ui/empty-state";
 import { ModalSheet } from "@/components/ui/modal-sheet";
 import { AmountCalculator } from "@/components/calculator/amount-calculator";
 import {
@@ -48,6 +48,8 @@ export function SplitBillClient({
   const [createOpen, setCreateOpen] = useState(false);
   const [recordToWalletOnPay, setRecordToWalletOnPay] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [pageError, setPageError] = useState<string | null>(null);
+  const [modalKey, setModalKey] = useState(0);
 
   // Split Bill Form State
   const [title, setTitle] = useState("");
@@ -65,14 +67,24 @@ export function SplitBillClient({
 
   const grandTotal = totalAmount + extraFee;
 
+  function distributeEqualPercentages(count: number): number[] {
+    if (count <= 0) return [];
+    const base = Math.floor((100 * 100) / count) / 100;
+    const remainder = Number((100 - base * count).toFixed(2));
+    return Array.from({ length: count }, (_, idx) =>
+      idx === 0 ? Number((base + remainder).toFixed(2)) : base
+    );
+  }
+
   function buildDefaultParticipants(ctx: AppSessionContext): DraftParticipant[] {
     if (ctx.members.length >= 2) {
+      const pcts = distributeEqualPercentages(ctx.members.length);
       return ctx.members.map((m, idx) => ({
         key: `m-${m.user_id}`,
         userId: m.user_id,
         participantName: m.profile.full_name,
         shareAmount: 0,
-        sharePercentage: Math.round(100 / ctx.members.length),
+        sharePercentage: pcts[idx] ?? 0,
         isPaid: idx === 0,
       }));
     }
@@ -94,6 +106,21 @@ export function SplitBillClient({
         isPaid: false,
       },
     ];
+  }
+
+  function openCreateModal() {
+    setTitle("");
+    setTotalAmount(0);
+    setExtraFee(0);
+    setMethod("equal");
+    setPaidByUserId(session.user.id);
+    setWalletId(session.wallets[0]?.id ?? "");
+    setOccurredAt(getTodayISO());
+    setNewFriendName("");
+    setParticipants(buildDefaultParticipants(session));
+    setErrorMsg(null);
+    setModalKey((k) => k + 1);
+    setCreateOpen(true);
   }
 
   function recalculateShares(
@@ -168,9 +195,9 @@ export function SplitBillClient({
       },
     ];
     if (method === "percentage") {
-      const equalPct = Number((100 / nextList.length).toFixed(2));
-      nextList.forEach((p) => {
-        p.sharePercentage = equalPct;
+      const pcts = distributeEqualPercentages(nextList.length);
+      nextList.forEach((p, idx) => {
+        p.sharePercentage = pcts[idx] ?? 0;
       });
     }
     setParticipants(recalculateShares(nextList, grandTotal, method));
@@ -180,6 +207,12 @@ export function SplitBillClient({
   function handleRemoveParticipant(key: string) {
     if (participants.length <= 2) return;
     const nextList = participants.filter((p) => p.key !== key);
+    if (method === "percentage") {
+      const pcts = distributeEqualPercentages(nextList.length);
+      nextList.forEach((p, idx) => {
+        p.sharePercentage = pcts[idx] ?? 0;
+      });
+    }
     setParticipants(recalculateShares(nextList, grandTotal, method));
   }
 
@@ -226,19 +259,28 @@ export function SplitBillClient({
   }
 
   function handleTogglePaid(participantId: string, currentPaid: boolean) {
+    setPageError(null);
     startTransition(async () => {
-      await toggleSplitParticipantPaidAction({
+      const res = await toggleSplitParticipantPaidAction({
         participantId,
         isPaid: !currentPaid,
         recordSettlementTransaction: recordToWalletOnPay,
       });
+      if (!res.ok) {
+        setPageError(res.error);
+      }
       router.refresh();
     });
   }
 
   function handleDeleteBill(id: string) {
+    setPageError(null);
     startTransition(async () => {
-      await deleteSplitBillAction(id);
+      const res = await deleteSplitBillAction(id);
+      if (!res.ok) {
+        setPageError(res.error);
+        return;
+      }
       router.refresh();
     });
   }
@@ -275,21 +317,17 @@ export function SplitBillClient({
 
         <button
           type="button"
-          onClick={() => {
-            setTitle("");
-            setTotalAmount(0);
-            setExtraFee(0);
-            setMethod("equal");
-            setParticipants(buildDefaultParticipants(session));
-            setErrorMsg(null);
-            setCreateOpen(true);
-          }}
+          onClick={openCreateModal}
           className="min-h-[40px] rounded-lg bg-[#0D6E52] hover:bg-[#095740] active:scale-[0.98] text-white px-5 py-2.5 text-xs font-semibold flex items-center gap-2 shadow-xs transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer self-start sm:self-auto"
         >
           <Plus size={15} weight="bold" />
           <span>Buat Split Bill Baru</span>
         </button>
       </div>
+
+      {pageError && (
+        <ErrorBanner message={pageError} onRetry={() => setPageError(null)} />
+      )}
 
       {/* KPI Row */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -343,7 +381,7 @@ export function SplitBillClient({
           action={
             <button
               type="button"
-              onClick={() => setCreateOpen(true)}
+              onClick={openCreateModal}
               className="rounded-lg bg-[#0D6E52] hover:bg-[#095740] text-white px-4 py-2 text-xs font-semibold cursor-pointer"
             >
               + Buat Split Bill Pertama
@@ -527,6 +565,7 @@ export function SplitBillClient({
 
           {/* Built-in Calculator for Subtotal */}
           <AmountCalculator
+            key={`split-bill-calc-${modalKey}`}
             value={totalAmount}
             onChange={handleTotalAmountChange}
             label="Subtotal Tagihan (Rp) — Kalkulator Aktif"

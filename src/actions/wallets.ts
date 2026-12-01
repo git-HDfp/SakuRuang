@@ -7,6 +7,7 @@ import {
   updateWalletSchema,
 } from "@/lib/validators";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { callCreateTransactionAtomic } from "@/lib/supabase/transactions-rpc";
 import { getCurrentUserProfile } from "@/lib/data/repository";
 import type { ActionResult, WalletType } from "@/lib/types/database";
 
@@ -139,21 +140,21 @@ export async function transferBetweenWalletsAction(input: {
   }
 
   const supabase = await createSupabaseServerClient();
-  const { data, error } = await supabase.rpc("create_transaction_atomic", {
-    p_space_id: parsed.data.spaceId,
-    p_wallet_id: parsed.data.sourceWalletId,
-    p_destination_wallet_id: parsed.data.destinationWalletId,
-    p_category_id: null,
-    p_type: "transfer",
-    p_amount: parsed.data.amount,
-    p_note: parsed.data.note || "Transfer antar kantong",
-    p_occurred_at: parsed.data.occurredAt,
+  const { data, error } = await callCreateTransactionAtomic(supabase, {
+    spaceId: parsed.data.spaceId,
+    walletId: parsed.data.sourceWalletId,
+    destinationWalletId: parsed.data.destinationWalletId,
+    categoryId: null,
+    type: "transfer",
+    amount: parsed.data.amount,
+    note: parsed.data.note || "Transfer antar kantong",
+    occurredAt: parsed.data.occurredAt,
   });
 
   if (error || !data) {
-    return { ok: false, error: error?.message ?? "Gagal memproses transfer" };
+    return { ok: false, error: error ?? "Gagal memproses transfer" };
   }
 
   revalidatePath("/", "layout");
-  return { ok: true, data: { transactionId: String(data) } };
+  return { ok: true, data: { transactionId: data } };
 }

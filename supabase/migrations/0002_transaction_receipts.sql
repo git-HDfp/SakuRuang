@@ -8,7 +8,12 @@ ALTER TABLE public.transactions
   ADD COLUMN IF NOT EXISTS receipt_path text NULL,
   ADD COLUMN IF NOT EXISTS receipt_note text NULL;
 
--- 2. Perbarui RPC create_transaction_atomic agar menerima receipt_path & receipt_note (opsional)
+-- 2. Hapus overload 8-argumen lama dari migrasi 0001 agar tidak bentrok saat dipanggil RPC,
+--    lalu perbarui RPC create_transaction_atomic agar menerima receipt_path & receipt_note (opsional)
+DROP FUNCTION IF EXISTS public.create_transaction_atomic(
+  uuid, uuid, uuid, uuid, transaction_type, bigint, text, date
+);
+
 CREATE OR REPLACE FUNCTION public.create_transaction_atomic(
   p_space_id uuid,
   p_wallet_id uuid,

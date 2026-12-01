@@ -16,6 +16,7 @@ import type {
   SpaceInvite,
   SpaceInvitePreview,
   SpaceMemberWithProfile,
+  SpaceRole,
   SpaceWithRole,
   SplitBillWithParticipants,
   TransactionWithRelations,
@@ -88,7 +89,7 @@ const getSpaceWalletsAll = cache(
     const { data } = await supabase
       .from("wallets")
       .select(
-        "id, space_id, name, type, balance, color, icon, is_archived, created_by, created_at, updated_at"
+        "id, space_id, name, type, balance, color, icon, is_archived, created_by, created_at"
       )
       .eq("space_id", spaceId)
       .order("created_at", { ascending: true });
@@ -121,7 +122,7 @@ const getSpaceMembersCached = cache(
       id: string;
       space_id: string;
       user_id: string;
-      role: "owner" | "member";
+      role: SpaceRole;
       joined_at: string;
       profile: Profile | null;
     }>
@@ -142,7 +143,7 @@ const getSpaceMembersCached = cache(
         id: item.id,
         space_id: item.space_id,
         user_id: item.user_id,
-        role: item.role as "owner" | "member",
+        role: item.role as SpaceRole,
         joined_at: item.joined_at,
         profile: (prof as Profile | null) ?? null,
       };

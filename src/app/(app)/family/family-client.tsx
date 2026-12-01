@@ -40,6 +40,7 @@ export function FamilyClient({
   const [joinCode, setJoinCode] = useState("");
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   function handleCopyText(text: string, label: string) {
@@ -51,12 +52,13 @@ export function FamilyClient({
   function handleCreateFamilySpace(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setErrorMsg(null);
+    setModalError(null);
     setSuccessMsg(null);
 
     startTransition(async () => {
       const res = await createFamilySpaceAction({ name: newSpaceName });
       if (!res.ok) {
-        setErrorMsg(res.error);
+        setModalError(res.error);
         return;
       }
 
@@ -91,8 +93,13 @@ export function FamilyClient({
   }
 
   function handleRevokeInvite(inviteId: string) {
+    setErrorMsg(null);
     startTransition(async () => {
-      await revokeSpaceInviteAction(inviteId);
+      const res = await revokeSpaceInviteAction(inviteId);
+      if (!res.ok) {
+        setErrorMsg(res.error);
+        return;
+      }
       router.refresh();
     });
   }
@@ -116,8 +123,13 @@ export function FamilyClient({
   }
 
   function handleSwitchSpace(spaceId: string) {
+    setErrorMsg(null);
     startTransition(async () => {
-      await switchActiveSpaceAction(spaceId);
+      const res = await switchActiveSpaceAction(spaceId);
+      if (!res.ok) {
+        setErrorMsg(res.error);
+        return;
+      }
       router.refresh();
     });
   }
@@ -146,6 +158,7 @@ export function FamilyClient({
           type="button"
           onClick={() => {
             setErrorMsg(null);
+            setModalError(null);
             setCreateSpaceOpen(true);
           }}
           className="min-h-[40px] rounded-lg bg-[#0D6E52] hover:bg-[#095740] active:scale-[0.98] text-white px-5 py-2.5 text-xs font-semibold flex items-center gap-2 shadow-xs transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer self-start sm:self-auto"
@@ -504,6 +517,16 @@ export function FamilyClient({
         subtitle="Otomatis membuat kantong Kas Keluarga Utama, 10 kategori bersama, dan kode undangan."
       >
         <form onSubmit={handleCreateFamilySpace} className="space-y-4">
+          {modalError && (
+            <div
+              role="alert"
+              className="rounded-xl bg-[#C83E37]/10 border border-[#C83E37]/25 px-3.5 py-2.5 text-xs text-[#C83E37] flex items-center gap-2"
+            >
+              <WarningCircle size={16} weight="fill" className="shrink-0" />
+              <span>{modalError}</span>
+            </div>
+          )}
+
           <div className="flex flex-col gap-1.5">
             <label
               htmlFor="family-space-name"

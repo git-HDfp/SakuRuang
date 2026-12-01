@@ -2,6 +2,7 @@ import {
   formatDateID,
   formatIDR,
   formatMonthLabel,
+  getTodayISO,
 } from "@/lib/format";
 import type {
   FinancialReportPayload,
@@ -51,7 +52,10 @@ function countDaysInclusive(startDate: string, endDate: string): number {
 }
 
 function formatFullTimestampWIB(now: Date = new Date()): string {
-  const isoDate = now.toISOString().slice(0, 10);
+  const isoDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
+    2,
+    "0"
+  )}-${String(now.getDate()).padStart(2, "0")}`;
   const datePart = formatDateID(isoDate);
   const hh = String(now.getHours()).padStart(2, "0");
   const mm = String(now.getMinutes()).padStart(2, "0");
@@ -71,7 +75,7 @@ export function resolveReportDateBounds(filter: ReportFilterInput): {
   endDate: string;
   periodLabel: string;
 } {
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = getTodayISO();
 
   if (filter.mode === "weekly") {
     const endDate = filter.weekAnchorDate || todayIso;

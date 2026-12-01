@@ -93,33 +93,51 @@ export async function createFamilySpaceAction(input: {
     };
   }
 
-  await supabase.from("space_members").insert({
+  const { error: memberErr } = await supabase.from("space_members").insert({
     space_id: space.id,
     user_id: profile.id,
     role: "owner",
   });
 
-  await supabase.rpc("seed_default_categories", {
-    target_space_id: space.id,
-  });
+  if (memberErr) {
+    return {
+      ok: false,
+      error: memberErr.message || "Gagal menambahkan pemilik ruang keluarga",
+    };
+  }
 
-  await supabase.from("wallets").insert({
-    space_id: space.id,
-    name: "Kas Keluarga Utama",
-    type: "bank",
-    balance: 0,
-    color: "#0D6E52",
-    icon: "UsersThree",
-    created_by: profile.id,
-  });
+  const [seedRes, walletRes, inviteRes] = await Promise.all([
+    supabase.rpc("seed_default_categories", {
+      target_space_id: space.id,
+    }),
+    supabase.from("wallets").insert({
+      space_id: space.id,
+      name: "Kas Keluarga Utama",
+      type: "bank",
+      balance: 0,
+      color: "#0D6E52",
+      icon: "UsersThree",
+      created_by: profile.id,
+    }),
+    supabase.from("space_invites").insert({
+      space_id: space.id,
+      code: inviteCode,
+      created_by: profile.id,
+      expires_at: expiresAt.toISOString(),
+      max_uses: 10,
+    }),
+  ]);
 
-  await supabase.from("space_invites").insert({
-    space_id: space.id,
-    code: inviteCode,
-    created_by: profile.id,
-    expires_at: expiresAt.toISOString(),
-    max_uses: 10,
-  });
+  if (seedRes.error || walletRes.error || inviteRes.error) {
+    return {
+      ok: false,
+      error:
+        walletRes.error?.message ||
+        inviteRes.error?.message ||
+        seedRes.error?.message ||
+        "Ruang dibuat, tetapi inisialisasi awal gagal",
+    };
+  }
 
   const cookieStore = await cookies();
   cookieStore.set(COOKIE_ACTIVE_SPACE, space.id, {

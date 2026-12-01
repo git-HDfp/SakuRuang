@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createTransactionSchema } from "@/lib/validators";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { callCreateTransactionAtomic } from "@/lib/supabase/transactions-rpc";
 import { getCurrentUserProfile } from "@/lib/data/repository";
 import type { ActionResult, TransactionType } from "@/lib/types/database";
 
@@ -46,30 +47,22 @@ export async function createTransactionAction(input: {
 
   const supabase = await createSupabaseServerClient();
 
-  const rpcPayload: Record<string, unknown> = {
-    p_space_id: parsed.data.spaceId,
-    p_wallet_id: parsed.data.walletId,
-    p_destination_wallet_id:
+  const { data, error } = await callCreateTransactionAtomic(supabase, {
+    spaceId: parsed.data.spaceId,
+    walletId: parsed.data.walletId,
+    destinationWalletId:
       parsed.data.type === "transfer"
         ? parsed.data.destinationWalletId ?? null
         : null,
-    p_category_id:
+    categoryId:
       parsed.data.type === "transfer" ? null : parsed.data.categoryId ?? null,
-    p_type: parsed.data.type,
-    p_amount: parsed.data.amount,
-    p_note: parsed.data.note || null,
-    p_occurred_at: parsed.data.occurredAt,
-  };
-
-  if (cleanReceiptPath || cleanReceiptNote) {
-    rpcPayload.p_receipt_path = cleanReceiptPath;
-    rpcPayload.p_receipt_note = cleanReceiptNote;
-  }
-
-  const { data, error } = await supabase.rpc(
-    "create_transaction_atomic",
-    rpcPayload
-  );
+    type: parsed.data.type,
+    amount: parsed.data.amount,
+    note: parsed.data.note || null,
+    occurredAt: parsed.data.occurredAt,
+    receiptPath: cleanReceiptPath,
+    receiptNote: cleanReceiptNote,
+  });
 
   if (error || !data) {
     // Jika gagal simpan transaksi, hapus file nota yang telanjur terunggah agar tidak jadi orphan
@@ -78,12 +71,12 @@ export async function createTransactionAction(input: {
     }
     return {
       ok: false,
-      error: error?.message ?? "Gagal menyimpan transaksi",
+      error: error ?? "Gagal menyimpan transaksi",
     };
   }
 
   revalidatePath("/", "layout");
-  return { ok: true, data: { transactionId: String(data) } };
+  return { ok: true, data: { transactionId: data } };
 }
 
 export async function deleteTransactionAction(

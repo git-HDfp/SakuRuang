@@ -6,7 +6,9 @@ import {
   toggleSplitParticipantPaidSchema,
 } from "@/lib/validators";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { callCreateTransactionAtomic } from "@/lib/supabase/transactions-rpc";
 import { getCurrentUserProfile } from "@/lib/data/repository";
+import { getTodayISO } from "@/lib/format";
 import type { ActionResult, SplitMethod } from "@/lib/types/database";
 
 export async function createSplitBillAction(input: {
@@ -161,16 +163,27 @@ export async function toggleSplitParticipantPaidAction(input: {
         .limit(1)
         .maybeSingle();
 
-      await supabase.rpc("create_transaction_atomic", {
-        p_space_id: bill.space_id,
-        p_wallet_id: bill.wallet_id,
-        p_destination_wallet_id: null,
-        p_category_id: incomeCat?.id ?? null,
-        p_type: "income",
-        p_amount: Number(part.share_amount),
-        p_note: `Pelunasan Split Bill (${bill.title}) dari ${part.participant_name}`,
-        p_occurred_at: now.slice(0, 10),
-      });
+      const { error: settlementErr } = await callCreateTransactionAtomic(
+        supabase,
+        {
+          spaceId: bill.space_id,
+          walletId: bill.wallet_id,
+          destinationWalletId: null,
+          categoryId: incomeCat?.id ?? null,
+          type: "income",
+          amount: Number(part.share_amount),
+          note: `Pelunasan Split Bill (${bill.title}) dari ${part.participant_name}`,
+          occurredAt: getTodayISO(),
+        }
+      );
+
+      if (settlementErr) {
+        revalidatePath("/", "layout");
+        return {
+          ok: false,
+          error: `Status peserta diperbarui, tetapi pencatatan saldo otomatis gagal: ${settlementErr}`,
+        };
+      }
     }
   }
 
