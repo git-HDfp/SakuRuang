@@ -2,11 +2,10 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { ArrowRight, WarningCircle } from "@phosphor-icons/react";
+import { APP_EASE_OUT } from "@/components/ui/app-motion";
 import { signInAction, signUpAction } from "@/actions/auth";
-
-const EASE_OUT: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 export function LoginForm({
   nextPath,
@@ -58,6 +57,20 @@ export function LoginForm({
 
   return (
     <div className="space-y-5">
+      {/* Dynamic Heading synced to active tab */}
+      <div>
+        <h1
+          key={mode}
+          className="value-swap text-2xl font-medium tracking-[-0.02em] text-[#141916]"
+        >
+          {mode === "signup" ? "Buat akun SakuRuang" : "Masuk ke SakuRuang"}
+        </h1>
+        <p className="text-sm text-[#5A655E] mt-1.5 leading-relaxed">
+          Gunakan email dan kata sandi untuk membuka ruang keuangan pribadi
+          maupun buku kas keluarga Anda.
+        </p>
+      </div>
+
       {/* Segmented Switcher: Masuk vs Daftar */}
       <div className="relative grid grid-cols-2 rounded-xl bg-[#F6F7F4] p-1 border border-[#141916]/[0.08]">
         {(["signin", "signup"] as const).map((tab) => {
@@ -67,16 +80,16 @@ export function LoginForm({
               key={tab}
               type="button"
               onClick={() => handleSwitchMode(tab)}
-              className={`relative z-10 min-h-[40px] rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer ${
+              className={`relative z-10 min-h-[44px] rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer ${
                 isActive
                   ? "text-[#141916]"
                   : "text-[#5A655E] hover:text-[#141916]"
               }`}
             >
               {isActive && (
-                <motion.span
+                <m.span
                   layoutId="auth-mode-pill"
-                  transition={{ duration: 0.22, ease: EASE_OUT }}
+                  transition={{ duration: 0.22, ease: APP_EASE_OUT }}
                   className="absolute inset-0 rounded-lg bg-white border border-[#141916]/[0.08] shadow-[0_1px_2px_rgba(20,25,22,0.05)]"
                 />
               )}
@@ -90,12 +103,12 @@ export function LoginForm({
 
       <AnimatePresence mode="wait">
         {errorMessage && (
-          <motion.div
+          <m.div
             key="auth-error"
             initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.2, ease: EASE_OUT }}
+            transition={{ duration: 0.2, ease: APP_EASE_OUT }}
             role="alert"
             className="rounded-xl bg-[#C83E37]/[0.08] border border-[#C83E37]/20 px-3.5 py-3 text-xs text-[#B3322B] flex items-start gap-2.5"
           >
@@ -105,19 +118,19 @@ export function LoginForm({
               className="shrink-0 mt-0.5"
             />
             <span>{errorMessage}</span>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
 
       <form onSubmit={handleSubmit} className="space-y-4" noValidate>
         <AnimatePresence initial={false}>
           {mode === "signup" && (
-            <motion.div
+            <m.div
               key="fullname-field"
               initial={{ opacity: 0, y: -6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.2, ease: EASE_OUT }}
+              transition={{ duration: 0.2, ease: APP_EASE_OUT }}
               className="flex flex-col gap-1.5"
             >
               <label
@@ -141,7 +154,7 @@ export function LoginForm({
                   {fieldErrors.fullName[0]}
                 </p>
               )}
-            </motion.div>
+            </m.div>
           )}
         </AnimatePresence>
 
@@ -196,7 +209,7 @@ export function LoginForm({
         <button
           type="submit"
           disabled={isPending}
-          className="group min-h-[44px] w-full rounded-lg bg-[#0D6E52] hover:bg-[#095740] active:scale-[0.98] disabled:opacity-60 text-white px-4 py-2.5 text-sm font-medium flex items-center justify-between transition-[background-color,transform,opacity] duration-150 cursor-pointer"
+          className="group min-h-[46px] w-full rounded-lg bg-[#0D6E52] hover:bg-[#095740] active:scale-[0.98] disabled:opacity-60 text-white px-4 py-2.5 text-sm font-medium flex items-center justify-between transition-[background-color,transform,opacity] duration-150 cursor-pointer"
         >
           <span>
             {isPending

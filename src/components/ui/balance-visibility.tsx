@@ -7,7 +7,7 @@ import {
   useMemo,
   useState,
 } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { Eye, EyeClosed } from "@phosphor-icons/react";
 import { formatIDR } from "@/lib/format";
 
@@ -79,10 +79,10 @@ export function BalanceToggleButton({
 
   const baseStyles =
     variant === "hero"
-      ? "min-h-[34px] rounded-lg bg-white/12 hover:bg-white/20 active:scale-[0.97] text-white border border-white/15 px-2.5 py-1.5 text-xs font-medium"
+      ? "min-h-[38px] rounded-lg bg-white/12 hover:bg-white/20 active:scale-[0.97] text-white border border-white/15 px-2.5 py-1.5 text-xs font-medium"
       : variant === "icon"
-      ? "min-w-[40px] min-h-[40px] rounded-lg bg-white hover:bg-[#EFEFE9] active:scale-[0.96] border border-[#141916]/[0.08] text-[#141916]"
-      : "min-h-[36px] rounded-lg bg-white hover:bg-[#EFEFE9] active:scale-[0.97] border border-[#141916]/[0.09] text-[#141916] px-2.5 py-1.5 text-xs font-medium";
+      ? "min-w-[44px] min-h-[44px] rounded-xl bg-white hover:bg-[#EFEFE9] active:scale-[0.96] border border-[#141916]/[0.08] text-[#141916]"
+      : "min-h-[38px] rounded-lg bg-white hover:bg-[#EFEFE9] active:scale-[0.97] border border-[#141916]/[0.09] text-[#141916] px-2.5 py-1.5 text-xs font-medium";
 
   return (
     <button
@@ -96,7 +96,7 @@ export function BalanceToggleButton({
       <span className="relative w-4 h-4 flex items-center justify-center shrink-0">
         <AnimatePresence mode="wait" initial={false}>
           {isVisible ? (
-            <motion.span
+            <m.span
               key="eye-open"
               initial={{ opacity: 0, scale: 0.72, rotate: -14 }}
               animate={{ opacity: 1, scale: 1, rotate: 0 }}
@@ -109,9 +109,9 @@ export function BalanceToggleButton({
                 weight="duotone"
                 className={variant === "hero" ? "text-[#9CE7CB]" : "text-[#0D6E52]"}
               />
-            </motion.span>
+            </m.span>
           ) : (
-            <motion.span
+            <m.span
               key="eye-closed"
               initial={{ opacity: 0, scale: 0.72, rotate: 14 }}
               animate={{ opacity: 1, scale: 1, rotate: 0 }}
@@ -124,7 +124,7 @@ export function BalanceToggleButton({
                 weight="duotone"
                 className={variant === "hero" ? "text-white/85" : "text-[#5A655E]"}
               />
-            </motion.span>
+            </m.span>
           )}
         </AnimatePresence>
       </span>

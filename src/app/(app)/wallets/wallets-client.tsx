@@ -1,7 +1,9 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
+import { m } from "motion/react";
 import {
   Archive,
   ArrowsLeftRight,
@@ -14,15 +16,34 @@ import {
   WarningCircle,
 } from "@phosphor-icons/react";
 import {
+  APP_SPRING,
+  AnimatedProgressBar,
+  PageSectionReveal,
+} from "@/components/ui/app-motion";
+import {
   BalanceToggleButton,
   MaskedMoney,
 } from "@/components/ui/balance-visibility";
 import { BezelCard } from "@/components/ui/bezel-card";
 import { CategoryIcon, AVAILABLE_ICONS } from "@/components/ui/category-icon";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { EmptyState, ErrorBanner } from "@/components/ui/empty-state";
+import {
+  EmptyState,
+  ErrorBanner,
+  SkeletonBlock,
+} from "@/components/ui/empty-state";
 import { ModalSheet } from "@/components/ui/modal-sheet";
-import { AmountCalculator } from "@/components/calculator/amount-calculator";
+import { useToast } from "@/components/ui/toast";
+
+const AmountCalculator = dynamic(
+  () =>
+    import("@/components/calculator/amount-calculator").then(
+      (mod) => mod.AmountCalculator
+    ),
+  {
+    loading: () => <SkeletonBlock className="h-[260px] w-full" />,
+  }
+);
 import {
   adjustWalletBalanceAction,
   archiveWalletAction,
@@ -65,6 +86,7 @@ const TRANSFER_FEE_PRESETS = [
 
 export function WalletsClient({ session }: { session: AppSessionContext }) {
   const router = useRouter();
+  const { showToast } = useToast();
   const [isPending, startTransition] = useTransition();
 
   const [createOpen, setCreateOpen] = useState(false);
@@ -196,11 +218,11 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
 
       setCreateOpen(false);
       if (createdInOtherSpace) {
-        setNoticeMsg(
-          `Kantong "${name.trim()}" berhasil ditambahkan ke ${targetSpaceName}. Pindah ruang aktif untuk melihatnya.`
-        );
+        const msg = `Kantong "${name.trim()}" ditambahkan ke ${targetSpaceName}. Pindah ruang untuk melihatnya.`;
+        setNoticeMsg(msg);
+        showToast(msg, "info");
       } else {
-        setNoticeMsg(`Kantong "${name.trim()}" berhasil ditambahkan.`);
+        showToast(`Kantong "${name.trim()}" berhasil ditambahkan.`);
       }
       router.refresh();
     });
@@ -227,7 +249,7 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
       }
 
       setEditingWallet(null);
-      setNoticeMsg(`Kantong "${name.trim()}" berhasil diperbarui.`);
+      showToast(`Kantong "${name.trim()}" berhasil diperbarui.`);
       router.refresh();
     });
   }
@@ -270,24 +292,22 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
       setAdjustingWallet(null);
 
       if (adjustMode === "initial") {
-        setNoticeMsg(
+        showToast(
           `Saldo awal "${walletName}" ditetapkan menjadi ${formatIDR(
             adjustTargetAmount
-          )}. Saldo saat ini: ${formatIDR(res.data.newBalance)}.`
+          )}`
         );
       } else if (res.data.delta === 0) {
-        setNoticeMsg(`Saldo "${walletName}" sudah sesuai (${formatIDR(res.data.newBalance)}).`);
+        showToast(`Saldo "${walletName}" sudah sesuai`, "info");
       } else if (res.data.transactionId) {
-        setNoticeMsg(
-          `Saldo "${walletName}" disesuaikan menjadi ${formatIDR(
-            res.data.newBalance
-          )} dan selisihnya dicatat di riwayat transaksi.`
+        showToast(
+          `Saldo "${walletName}" disesuaikan & selisih dicatat di transaksi`
         );
       } else {
-        setNoticeMsg(
-          `Saldo "${walletName}" disesuaikan dari ${formatIDR(
-            res.data.previousBalance
-          )} menjadi ${formatIDR(res.data.newBalance)}.`
+        showToast(
+          `Saldo "${walletName}" disesuaikan menjadi ${formatIDR(
+            res.data.newBalance
+          )}`
         );
       }
 
@@ -305,10 +325,11 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
       if (!res.ok) {
         setPageError(res.error);
         setArchivingWallet(null);
+        showToast(res.error, "error");
         return;
       }
       setArchivingWallet(null);
-      setNoticeMsg(`Kantong "${targetWallet.name}" berhasil diarsipkan.`);
+      showToast(`Kantong "${targetWallet.name}" berhasil diarsipkan.`);
       router.refresh();
     });
   }
@@ -337,6 +358,7 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
       setTransferAmount(0);
       setTransferAdminFee(0);
       setTransferNote("");
+      showToast("Transfer antar kantong berhasil dicatat");
       router.refresh();
     });
   }
@@ -443,6 +465,7 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
       )}
 
       {/* Total Balance Overview Banner */}
+      <PageSectionReveal index={0}>
       <BezelCard innerClassName="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-2">
@@ -467,6 +490,7 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
           </span>
         </div>
       </BezelCard>
+      </PageSectionReveal>
 
       {/* Wallets Grid */}
       {session.wallets.length === 0 ? (
@@ -485,7 +509,7 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
           }
         />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-5">
+        <PageSectionReveal index={1} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-5">
           {session.wallets.map((w) => {
             const shareRatio =
               totalBalance > 0
@@ -527,13 +551,13 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
                         onClick={() => openEditModal(w)}
                         title="Ubah nama, tipe, ikon, atau warna"
                         aria-label={`Ubah kantong ${w.name}`}
-                        className="min-w-[36px] min-h-[36px] rounded-xl bg-[#F6F7F4] hover:bg-[#EFEFE9] text-[#5A655E] hover:text-[#141916] flex items-center justify-center transition-colors cursor-pointer"
+                        className="min-w-[44px] min-h-[40px] sm:min-w-[36px] sm:min-h-[36px] rounded-xl bg-[#F6F7F4] hover:bg-[#EFEFE9] active:scale-[0.95] text-[#5A655E] hover:text-[#141916] flex items-center justify-center transition-[background-color,color,transform] cursor-pointer"
                       >
                         <PencilSimple size={15} />
                       </button>
@@ -544,7 +568,7 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
                           onClick={() => setArchivingWallet(w)}
                           title="Arsipkan kantong"
                           aria-label={`Arsipkan kantong ${w.name}`}
-                          className="min-w-[36px] min-h-[36px] rounded-xl bg-[#F6F7F4] hover:bg-[#C83E37]/10 text-[#5A655E] hover:text-[#C83E37] flex items-center justify-center transition-colors cursor-pointer"
+                          className="min-w-[44px] min-h-[40px] sm:min-w-[36px] sm:min-h-[36px] rounded-xl bg-[#F6F7F4] hover:bg-[#C83E37]/10 active:scale-[0.95] text-[#5A655E] hover:text-[#C83E37] flex items-center justify-center transition-[background-color,color,transform] cursor-pointer"
                         >
                           <Archive size={15} />
                         </button>
@@ -606,20 +630,17 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
                       {shareRatio}%
                     </span>
                   </div>
-                  <div className="h-1.5 w-full rounded-full bg-[#EFEFE9] overflow-hidden">
-                    <div
-                      style={{
-                        width: `${Math.min(100, shareRatio)}%`,
-                        backgroundColor: w.color,
-                      }}
-                      className="h-full rounded-full transition-[background-color,border-color,color,transform,opacity] duration-150"
-                    />
-                  </div>
+                  <AnimatedProgressBar
+                    percentage={shareRatio}
+                    barColor={w.color}
+                    trackClass="bg-[#EFEFE9]"
+                    heightClass="h-1.5"
+                  />
                 </div>
               </BezelCard>
             );
           })}
-        </div>
+        </PageSectionReveal>
       )}
 
       {/* Adjust / Initial Balance Modal */}
@@ -645,33 +666,45 @@ export function WalletsClient({ session }: { session: AppSessionContext }) {
               </div>
             )}
 
-            {/* Mode Switcher Tabs */}
+            {/* Mode Switcher Tabs with Sliding Active Pill */}
             <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#EFEFE9] p-1">
-              <button
-                type="button"
-                onClick={() => handleSwitchAdjustMode("initial")}
-                className={`min-h-[40px] rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-[background-color,color] duration-150 cursor-pointer ${
-                  adjustMode === "initial"
-                    ? "bg-white text-[#0D6E52] shadow-[0_1px_2px_rgba(20,25,22,0.06)]"
-                    : "text-[#5A655E] hover:text-[#141916]"
-                }`}
-              >
-                <Coins size={15} weight="duotone" />
-                <span>Atur Saldo Awal</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleSwitchAdjustMode("adjust")}
-                className={`min-h-[40px] rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-[background-color,color] duration-150 cursor-pointer ${
-                  adjustMode === "adjust"
-                    ? "bg-white text-[#0D6E52] shadow-[0_1px_2px_rgba(20,25,22,0.06)]"
-                    : "text-[#5A655E] hover:text-[#141916]"
-                }`}
-              >
-                <SlidersHorizontal size={15} weight="duotone" />
-                <span>Sesuaikan Saldo</span>
-              </button>
+              {(
+                [
+                  { id: "initial", label: "Atur Saldo Awal", icon: Coins },
+                  {
+                    id: "adjust",
+                    label: "Sesuaikan Saldo",
+                    icon: SlidersHorizontal,
+                  },
+                ] as const
+              ).map((tab) => {
+                const TabIcon = tab.icon;
+                const isActive = adjustMode === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => handleSwitchAdjustMode(tab.id)}
+                    className={`relative z-10 min-h-[44px] sm:min-h-[40px] rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer ${
+                      isActive
+                        ? "text-[#0D6E52]"
+                        : "text-[#5A655E] hover:text-[#141916]"
+                    }`}
+                  >
+                    {isActive && (
+                      <m.span
+                        layoutId="wallet-adjust-mode-pill"
+                        transition={APP_SPRING}
+                        className="absolute inset-0 rounded-lg bg-white shadow-[0_1px_2px_rgba(20,25,22,0.06)]"
+                      />
+                    )}
+                    <span className="relative z-10 inline-flex items-center gap-1.5">
+                      <TabIcon size={15} weight="duotone" />
+                      <span>{tab.label}</span>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
 
             {/* Mode Helper Description */}

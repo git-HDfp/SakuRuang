@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
   Check,
@@ -10,15 +11,40 @@ import {
   Trash,
   WarningCircle,
 } from "@phosphor-icons/react";
-import { CategoryManagerModal } from "@/components/categories/category-manager-modal";
+import {
+  AnimatedProgressBar,
+  PageSectionReveal,
+} from "@/components/ui/app-motion";
 import { MaskedMoney } from "@/components/ui/balance-visibility";
 import { BezelCard } from "@/components/ui/bezel-card";
 import { CategoryIcon } from "@/components/ui/category-icon";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { EmptyState, ErrorBanner } from "@/components/ui/empty-state";
+import {
+  EmptyState,
+  ErrorBanner,
+  SkeletonBlock,
+} from "@/components/ui/empty-state";
 import { ModalSheet } from "@/components/ui/modal-sheet";
-import { AmountCalculator } from "@/components/calculator/amount-calculator";
+import { useToast } from "@/components/ui/toast";
 import { deleteBudgetAction, upsertBudgetAction } from "@/actions/budgets";
+
+const AmountCalculator = dynamic(
+  () =>
+    import("@/components/calculator/amount-calculator").then(
+      (mod) => mod.AmountCalculator
+    ),
+  {
+    loading: () => <SkeletonBlock className="h-[260px] w-full" />,
+  }
+);
+
+const CategoryManagerModal = dynamic(
+  () =>
+    import("@/components/categories/category-manager-modal").then(
+      (mod) => mod.CategoryManagerModal
+    ),
+  { ssr: false }
+);
 import {
   formatIDR,
   formatMonthLabel,
@@ -39,6 +65,7 @@ export function BudgetsClient({
   budgets: BudgetWithProgress[];
 }) {
   const router = useRouter();
+  const { showToast } = useToast();
   const [isPending, startTransition] = useTransition();
   const [modalOpen, setModalOpen] = useState(false);
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
@@ -99,6 +126,7 @@ export function BudgetsClient({
       }
 
       setModalOpen(false);
+      showToast("Plafon anggaran berhasil disimpan");
       router.refresh();
     });
   }
@@ -112,9 +140,11 @@ export function BudgetsClient({
       if (!res.ok) {
         setPageError(res.error);
         setDeletingBudget(null);
+        showToast(res.error, "error");
         return;
       }
       setDeletingBudget(null);
+      showToast("Anggaran kategori dihapus");
       router.refresh();
     });
   }
@@ -174,6 +204,7 @@ export function BudgetsClient({
         <ErrorBanner message={pageError} onRetry={() => setPageError(null)} />
       )}
 
+      <PageSectionReveal index={0}>
       <BezelCard innerClassName="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="rounded-2xl bg-[#F6F7F4] p-4 ring-1 ring-[#141916]/[0.05]">
@@ -217,21 +248,22 @@ export function BudgetsClient({
                 {overallPercentage}%
               </span>
             </div>
-            <div className="h-2.5 w-full rounded-full bg-[#EFEFE9] overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-[background-color,border-color,color,transform,opacity] duration-150 ${
-                  overallPercentage >= 100
-                    ? "bg-[#C83E37]"
-                    : overallPercentage >= 75
-                    ? "bg-[#C4781A]"
-                    : "bg-[#0D6E52]"
-                }`}
-                style={{ width: `${Math.min(100, overallPercentage)}%` }}
-              />
-            </div>
+            <AnimatedProgressBar
+              percentage={overallPercentage}
+              colorClass={
+                overallPercentage >= 100
+                  ? "bg-[#C83E37]"
+                  : overallPercentage >= 75
+                  ? "bg-[#C4781A]"
+                  : "bg-[#0D6E52]"
+              }
+              trackClass="bg-[#EFEFE9]"
+              heightClass="h-2.5"
+            />
           </div>
         )}
       </BezelCard>
+      </PageSectionReveal>
 
       {/* Category Budgets Grid */}
       {budgets.length === 0 ? (
@@ -250,7 +282,7 @@ export function BudgetsClient({
           }
         />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <PageSectionReveal index={1} className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {budgets.map((b) => {
             const statusLabel =
               b.status === "over"
@@ -305,13 +337,13 @@ export function BudgetsClient({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
                       onClick={() => openEditBudgetModal(b)}
                       title="Ubah plafon anggaran"
                       aria-label="Ubah plafon anggaran"
-                      className="min-w-[34px] min-h-[34px] rounded-xl bg-[#F6F7F4] hover:bg-[#EFEFE9] text-[#5A655E] hover:text-[#141916] flex items-center justify-center transition-colors cursor-pointer"
+                      className="min-w-[44px] min-h-[40px] sm:min-w-[36px] sm:min-h-[36px] rounded-xl bg-[#F6F7F4] hover:bg-[#EFEFE9] active:scale-[0.95] text-[#5A655E] hover:text-[#141916] flex items-center justify-center transition-[background-color,color,transform] cursor-pointer"
                     >
                       <PencilSimple size={15} />
                     </button>
@@ -321,7 +353,7 @@ export function BudgetsClient({
                       onClick={() => setDeletingBudget(b)}
                       title="Hapus anggaran"
                       aria-label="Hapus anggaran"
-                      className="min-w-[34px] min-h-[34px] rounded-xl bg-[#F6F7F4] hover:bg-[#C83E37]/10 text-[#5A655E] hover:text-[#C83E37] flex items-center justify-center transition-colors cursor-pointer"
+                      className="min-w-[44px] min-h-[40px] sm:min-w-[36px] sm:min-h-[36px] rounded-xl bg-[#F6F7F4] hover:bg-[#C83E37]/10 active:scale-[0.95] text-[#5A655E] hover:text-[#C83E37] flex items-center justify-center transition-[background-color,color,transform] cursor-pointer"
                     >
                       <Trash size={15} />
                     </button>
@@ -348,12 +380,12 @@ export function BudgetsClient({
                     </div>
                   </div>
 
-                  <div className="h-2.5 w-full rounded-full bg-[#EFEFE9] overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-[background-color,border-color,color,transform,opacity] duration-150 ${barColor}`}
-                      style={{ width: `${Math.min(100, b.percentage)}%` }}
-                    />
-                  </div>
+                  <AnimatedProgressBar
+                    percentage={b.percentage}
+                    colorClass={barColor}
+                    trackClass="bg-[#EFEFE9]"
+                    heightClass="h-2.5"
+                  />
 
                   <div className="flex items-center justify-between text-xs text-[#5A655E] pt-1">
                     <span>
@@ -373,7 +405,7 @@ export function BudgetsClient({
               </BezelCard>
             );
           })}
-        </div>
+        </PageSectionReveal>
       )}
 
       {/* Upsert Budget Modal with Built-in Calculator */}
@@ -434,14 +466,16 @@ export function BudgetsClient({
         </form>
       </ModalSheet>
 
-      <CategoryManagerModal
-        open={categoryModalOpen}
-        onClose={() => setCategoryModalOpen(false)}
-        spaceId={session.activeSpace.id}
-        spaceName={session.activeSpace.name}
-        categories={session.categories}
-        defaultTab="expense"
-      />
+      {categoryModalOpen && (
+        <CategoryManagerModal
+          open={categoryModalOpen}
+          onClose={() => setCategoryModalOpen(false)}
+          spaceId={session.activeSpace.id}
+          spaceName={session.activeSpace.name}
+          categories={session.categories}
+          defaultTab="expense"
+        />
+      )}
 
       <ConfirmDialog
         open={Boolean(deletingBudget)}

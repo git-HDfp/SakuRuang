@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useOptimistic, useState, useTransition } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
   Check,
@@ -11,16 +12,34 @@ import {
   UserPlus,
   WarningCircle,
 } from "@phosphor-icons/react";
+import {
+  AnimatedProgressBar,
+  PageSectionReveal,
+} from "@/components/ui/app-motion";
 import { BezelCard } from "@/components/ui/bezel-card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { EmptyState, ErrorBanner } from "@/components/ui/empty-state";
+import {
+  EmptyState,
+  ErrorBanner,
+  SkeletonBlock,
+} from "@/components/ui/empty-state";
 import { ModalSheet } from "@/components/ui/modal-sheet";
-import { AmountCalculator } from "@/components/calculator/amount-calculator";
+import { useToast } from "@/components/ui/toast";
 import {
   createSplitBillAction,
   deleteSplitBillAction,
   toggleSplitParticipantPaidAction,
 } from "@/actions/split-bills";
+
+const AmountCalculator = dynamic(
+  () =>
+    import("@/components/calculator/amount-calculator").then(
+      (mod) => mod.AmountCalculator
+    ),
+  {
+    loading: () => <SkeletonBlock className="h-[260px] w-full" />,
+  }
+);
 import { formatDateID, formatIDR, getTodayISO } from "@/lib/format";
 import type {
   AppSessionContext,
@@ -45,7 +64,36 @@ export function SplitBillClient({
   splitBills: SplitBillWithParticipants[];
 }) {
   const router = useRouter();
+  const { showToast } = useToast();
   const [isPending, startTransition] = useTransition();
+  const [optimisticBills, setOptimisticPaid] = useOptimistic(
+    splitBills,
+    (
+      state: SplitBillWithParticipants[],
+      update: { participantId: string; isPaid: boolean }
+    ) =>
+      state.map((bill) => {
+        const hasTarget = bill.participants.some(
+          (p) => p.id === update.participantId
+        );
+        if (!hasTarget) return bill;
+        const nextParticipants = bill.participants.map((p) =>
+          p.id === update.participantId ? { ...p, is_paid: update.isPaid } : p
+        );
+        const collected = nextParticipants.reduce(
+          (sum, p) => (p.is_paid ? sum + p.share_amount : sum),
+          0
+        );
+        const outstanding = Math.max(0, bill.grand_total - collected);
+        return {
+          ...bill,
+          participants: nextParticipants,
+          collected_amount: collected,
+          outstanding_amount: outstanding,
+          status: outstanding === 0 ? "settled" : "open",
+        };
+      })
+  );
   const [createOpen, setCreateOpen] = useState(false);
   const [deletingBill, setDeletingBill] =
     useState<SplitBillWithParticipants | null>(null);
@@ -259,20 +307,35 @@ export function SplitBillClient({
       setTitle("");
       setTotalAmount(0);
       setExtraFee(0);
+      showToast("Split bill baru berhasil dibuat");
       router.refresh();
     });
   }
 
-  function handleTogglePaid(participantId: string, currentPaid: boolean) {
+  function handleTogglePaid(
+    participantId: string,
+    participantName: string,
+    currentPaid: boolean
+  ) {
     setPageError(null);
+    const nextPaid = !currentPaid;
     startTransition(async () => {
+      setOptimisticPaid({ participantId, isPaid: nextPaid });
       const res = await toggleSplitParticipantPaidAction({
         participantId,
-        isPaid: !currentPaid,
+        isPaid: nextPaid,
         recordSettlementTransaction: recordToWalletOnPay,
       });
       if (!res.ok) {
         setPageError(res.error);
+        showToast(res.error, "error");
+      } else {
+        showToast(
+          nextPaid
+            ? `${participantName} ditandai lunas`
+            : `Status lunas ${participantName} dibatalkan`,
+          nextPaid ? "success" : "info"
+        );
       }
       router.refresh();
     });
@@ -287,19 +350,24 @@ export function SplitBillClient({
       if (!res.ok) {
         setPageError(res.error);
         setDeletingBill(null);
+        showToast(res.error, "error");
         return;
       }
       setDeletingBill(null);
+      showToast("Split bill berhasil dihapus");
       router.refresh();
     });
   }
 
-  const totalAllBills = splitBills.reduce((acc, b) => acc + b.grand_total, 0);
-  const totalCollected = splitBills.reduce(
+  const totalAllBills = optimisticBills.reduce(
+    (acc, b) => acc + b.grand_total,
+    0
+  );
+  const totalCollected = optimisticBills.reduce(
     (acc, b) => acc + b.collected_amount,
     0
   );
-  const totalOutstanding = splitBills.reduce(
+  const totalOutstanding = optimisticBills.reduce(
     (acc, b) => acc + b.outstanding_amount,
     0
   );
@@ -339,7 +407,7 @@ export function SplitBillClient({
       )}
 
       {/* KPI Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <PageSectionReveal index={0} className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <BezelCard innerClassName="p-4">
           <p className="text-xs text-[#5A655E]">Total Tagihan Patungan</p>
           <p className="mt-1 font-mono text-2xl font-semibold text-[#141916] tabular-nums">
@@ -360,7 +428,7 @@ export function SplitBillClient({
             {formatIDR(totalOutstanding)}
           </p>
         </BezelCard>
-      </div>
+      </PageSectionReveal>
 
       {/* Auto-record toggle option */}
       <div className="rounded-2xl bg-white px-4 py-3 ring-1 ring-[#141916]/[0.07] flex items-center justify-between gap-4">
@@ -382,7 +450,7 @@ export function SplitBillClient({
       </div>
 
       {/* Split Bills List */}
-      {splitBills.length === 0 ? (
+      {optimisticBills.length === 0 ? (
         <EmptyState
           icon="Receipt"
           title="Belum Ada Split Bill"
@@ -398,9 +466,13 @@ export function SplitBillClient({
           }
         />
       ) : (
-        <div className="space-y-5">
-          {splitBills.map((bill) => {
+        <PageSectionReveal index={1} className="space-y-5">
+          {optimisticBills.map((bill) => {
             const isSettled = bill.status === "settled";
+            const paidPct =
+              bill.grand_total > 0
+                ? Math.round((bill.collected_amount / bill.grand_total) * 100)
+                : 0;
             return (
               <BezelCard key={bill.id} innerClassName="space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-3.5 border-b border-[#141916]/[0.08]">
@@ -466,11 +538,32 @@ export function SplitBillClient({
                       onClick={() => setDeletingBill(bill)}
                       title="Hapus Split Bill"
                       aria-label="Hapus Split Bill"
-                      className="min-w-[36px] min-h-[36px] rounded-xl bg-[#F6F7F4] hover:bg-[#C83E37]/10 text-[#5A655E] hover:text-[#C83E37] flex items-center justify-center transition-colors cursor-pointer"
+                      className="min-w-[44px] min-h-[40px] sm:min-w-[36px] sm:min-h-[36px] rounded-xl bg-[#F6F7F4] hover:bg-[#C83E37]/10 active:scale-[0.95] text-[#5A655E] hover:text-[#C83E37] flex items-center justify-center transition-[background-color,color,transform] cursor-pointer"
                     >
                       <Trash size={16} />
                     </button>
                   </div>
+                </div>
+
+                {/* Settlement Progress Bar */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] text-[#5A655E]">
+                    <span>
+                      Terkumpul{" "}
+                      <strong className="font-mono text-[#0D6E52] tabular-nums">
+                        {formatIDR(bill.collected_amount)}
+                      </strong>
+                    </span>
+                    <span className="font-mono font-semibold text-[#141916] tabular-nums">
+                      {paidPct}% lunas
+                    </span>
+                  </div>
+                  <AnimatedProgressBar
+                    percentage={paidPct}
+                    colorClass={isSettled ? "bg-[#0D6E52]" : "bg-[#C4781A]"}
+                    trackClass="bg-[#EFEFE9]"
+                    heightClass="h-1.5"
+                  />
                 </div>
 
                 {/* Participants List */}
@@ -478,7 +571,7 @@ export function SplitBillClient({
                   {bill.participants.map((p) => (
                     <div
                       key={p.id}
-                      className={`rounded-2xl p-3.5 ring-1 flex items-center justify-between gap-3 transition-colors ${
+                      className={`rounded-2xl p-3.5 ring-1 flex items-center justify-between gap-3 transition-colors duration-200 ${
                         p.is_paid
                           ? "bg-[#E6F4EF]/45 ring-[#0D6E52]/20"
                           : "bg-[#F6F7F4] ring-[#141916]/[0.07]"
@@ -501,8 +594,10 @@ export function SplitBillClient({
                       <button
                         type="button"
                         disabled={isPending}
-                        onClick={() => handleTogglePaid(p.id, p.is_paid)}
-                        className={`min-h-[36px] rounded-full px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5 transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer shrink-0 ${
+                        onClick={() =>
+                          handleTogglePaid(p.id, p.participant_name, p.is_paid)
+                        }
+                        className={`min-h-[44px] sm:min-h-[38px] rounded-full px-3.5 py-1.5 text-xs font-semibold flex items-center gap-1.5 active:scale-[0.96] transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer shrink-0 ${
                           p.is_paid
                             ? "bg-[#0D6E52] text-white"
                             : "bg-white text-[#141916] ring-1 ring-[#141916]/15 hover:bg-[#EFEFE9]"
@@ -517,7 +612,7 @@ export function SplitBillClient({
               </BezelCard>
             );
           })}
-        </div>
+        </PageSectionReveal>
       )}
 
       {/* Create Split Bill Modal */}

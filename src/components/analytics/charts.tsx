@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { AnimatePresence, LayoutGroup, motion } from "motion/react";
+import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import {
   Area,
   AreaChart,
@@ -61,7 +61,7 @@ export function CashflowTrendChart({
                 key={m.month}
                 type="button"
                 onClick={() => toggleMonth(m.month)}
-                className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors duration-150 cursor-pointer ${
+                className={`min-h-[38px] sm:min-h-[30px] rounded-md px-3 sm:px-2.5 py-1 text-xs font-medium transition-colors duration-150 cursor-pointer ${
                   isSelected
                     ? "bg-[#141916] text-white"
                     : isDimmed
@@ -90,7 +90,7 @@ export function CashflowTrendChart({
       {/* Selected month summary strip */}
       <AnimatePresence mode="popLayout">
         {focusedItem && (
-          <motion.div
+          <m.div
             key={focusedItem.month}
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
@@ -131,7 +131,7 @@ export function CashflowTrendChart({
                 </span>
               </div>
             </div>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
 
@@ -394,7 +394,7 @@ export function CategoryDonutChart({
           {/* Center Readout */}
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-4">
             {focusedCategory ? (
-              <motion.div
+              <m.div
                 key={focusedCategory.category_id}
                 initial={{ opacity: 0, y: 4 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -410,7 +410,7 @@ export function CategoryDonutChart({
                 <span className="font-mono text-[11px] text-[#768079] tabular-nums">
                   {formatCompactIDR(focusedCategory.amount)}
                 </span>
-              </motion.div>
+              </m.div>
             ) : (
               <>
                 <span className="text-[11px] text-[#768079]">Total keluar</span>
@@ -431,7 +431,7 @@ export function CategoryDonutChart({
                 const isDimmed = activeCategoryId !== null && !isSelected;
 
                 return (
-                  <motion.button
+                  <m.button
                     layout
                     key={cat.category_id}
                     type="button"
@@ -472,7 +472,7 @@ export function CategoryDonutChart({
                         {formatIDR(cat.amount)}
                       </span>
                     </div>
-                  </motion.button>
+                  </m.button>
                 );
               })}
             </div>
@@ -624,7 +624,7 @@ export function WalletDistributionBarChart({
                 : 0;
 
             return (
-              <motion.button
+              <m.button
                 layout
                 key={w.id}
                 type="button"
@@ -659,7 +659,7 @@ export function WalletDistributionBarChart({
                 </div>
 
                 <div className="mt-2.5 h-1.5 w-full rounded-full overflow-hidden bg-[#E5E8E2]">
-                  <motion.div
+                  <m.div
                     initial={{ scaleX: 0 }}
                     animate={{ scaleX: Math.min(1, ratio / 100) }}
                     transition={{ duration: 0.42, ease: EASE_OUT }}
@@ -670,7 +670,7 @@ export function WalletDistributionBarChart({
                     className="h-full w-full rounded-full"
                   />
                 </div>
-              </motion.button>
+              </m.button>
             );
           })}
         </div>

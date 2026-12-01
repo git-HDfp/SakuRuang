@@ -1,8 +1,9 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useDeferredValue, useMemo, useState, useTransition } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
+import { AnimatePresence, m } from "motion/react";
 import {
   Calculator,
   DownloadSimple,
@@ -10,10 +11,11 @@ import {
   MagnifyingGlass,
   PencilSimple,
   Receipt,
+  SlidersHorizontal,
   Tag,
   Trash,
 } from "@phosphor-icons/react";
-import { CategoryManagerModal } from "@/components/categories/category-manager-modal";
+import { APP_EASE_OUT, PageSectionReveal } from "@/components/ui/app-motion";
 import { BezelCard } from "@/components/ui/bezel-card";
 import { CategoryIcon } from "@/components/ui/category-icon";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -23,7 +25,16 @@ import {
   SkeletonBlock,
 } from "@/components/ui/empty-state";
 import { ModalSheet } from "@/components/ui/modal-sheet";
+import { useToast } from "@/components/ui/toast";
 import { deleteTransactionAction } from "@/actions/transactions";
+
+const CategoryManagerModal = dynamic(
+  () =>
+    import("@/components/categories/category-manager-modal").then(
+      (mod) => mod.CategoryManagerModal
+    ),
+  { ssr: false }
+);
 
 const ReceiptPreviewModal = dynamic(
   () =>
@@ -70,9 +81,12 @@ export function TransactionsClient({
   currentMonth: string;
 }) {
   const router = useRouter();
+  const { showToast } = useToast();
   const [isPending, startTransition] = useTransition();
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [visibleLimit, setVisibleLimit] = useState(30);
   const [editingTx, setEditingTx] =
     useState<TransactionWithRelations | null>(null);
   const [reportModalOpen, setReportModalOpen] = useState(false);
@@ -84,11 +98,19 @@ export function TransactionsClient({
 
   // Filters
   const [search, setSearch] = useState("");
+  const deferredSearch = useDeferredValue(search);
   const [monthFilter, setMonthFilter] = useState<string>("all");
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [natureFilter, setNatureFilter] = useState<string>("all");
   const [walletFilter, setWalletFilter] = useState<string>("all");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
+
+  const activeFilterCount =
+    (monthFilter !== "all" ? 1 : 0) +
+    (typeFilter !== "all" ? 1 : 0) +
+    (natureFilter !== "all" ? 1 : 0) +
+    (walletFilter !== "all" ? 1 : 0) +
+    (categoryFilter !== "all" ? 1 : 0);
 
   const availableMonths = useMemo(() => {
     const set = new Set<string>([currentMonth]);
@@ -121,8 +143,8 @@ export function TransactionsClient({
       if (categoryFilter !== "all" && tx.category_id !== categoryFilter) {
         return false;
       }
-      if (search.trim()) {
-        const q = search.trim().toLowerCase();
+      if (deferredSearch.trim()) {
+        const q = deferredSearch.trim().toLowerCase();
         const matchNote = (tx.note ?? "").toLowerCase().includes(q);
         const matchCat = (tx.category_name ?? "").toLowerCase().includes(q);
         const matchWallet = tx.wallet_name.toLowerCase().includes(q);
@@ -140,19 +162,26 @@ export function TransactionsClient({
     natureFilter,
     walletFilter,
     categoryFilter,
-    search,
+    deferredSearch,
   ]);
+
+  const visibleTransactions = useMemo(
+    () => filtered.slice(0, visibleLimit),
+    [filtered, visibleLimit]
+  );
+
+  const hasMoreTransactions = filtered.length > visibleLimit;
 
   const groupedByDate = useMemo(() => {
     const groups = new Map<string, TransactionWithRelations[]>();
-    for (const tx of filtered) {
+    for (const tx of visibleTransactions) {
       const dateKey = tx.occurred_at.slice(0, 10);
       const list = groups.get(dateKey) ?? [];
       list.push(tx);
       groups.set(dateKey, list);
     }
     return Array.from(groups.entries());
-  }, [filtered]);
+  }, [visibleTransactions]);
 
   const summary = useMemo(() => {
     let income = 0;
@@ -176,9 +205,11 @@ export function TransactionsClient({
       if (!res.ok) {
         setErrorMessage(res.error);
         setDeletingTx(null);
+        showToast(res.error, "error");
         return;
       }
       setDeletingTx(null);
+      showToast("Transaksi dihapus & saldo dikembalikan");
       router.refresh();
     });
   }
@@ -190,6 +221,7 @@ export function TransactionsClient({
     setNatureFilter("all");
     setWalletFilter("all");
     setCategoryFilter("all");
+    setVisibleLimit(30);
   }
 
   return (
@@ -250,148 +282,256 @@ export function TransactionsClient({
       )}
 
       {/* Filter Bar + Filtered Summary */}
-      <BezelCard innerClassName="space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
-          {/* Search Input */}
-          <div className="sm:col-span-2 lg:col-span-4 relative">
-            <MagnifyingGlass
-              size={16}
-              className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#5A655E]"
-            />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari catatan, kategori, kantong..."
-              aria-label="Cari transaksi"
-              className="min-h-[42px] w-full rounded-xl bg-[#F6F7F4] pl-9 pr-3.5 py-2 text-xs text-[#141916] placeholder:text-[#5A655E]/70 ring-1 ring-[#141916]/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D6E52]"
-            />
-          </div>
+      <PageSectionReveal index={0}>
+        <BezelCard innerClassName="space-y-4">
+          {/* Top Row: Search always visible + Mobile Filter Toggle */}
+          <div className="flex items-center gap-2 lg:hidden">
+            <div className="relative flex-1 min-w-0">
+              <MagnifyingGlass
+                size={16}
+                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#5A655E]"
+              />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Cari catatan, kategori, kantong..."
+                aria-label="Cari transaksi"
+                className="min-h-[44px] w-full rounded-xl bg-[#F6F7F4] pl-9 pr-3.5 py-2 text-xs text-[#141916] placeholder:text-[#5A655E]/70 ring-1 ring-[#141916]/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D6E52]"
+              />
+            </div>
 
-          {/* Month Filter */}
-          <div className="lg:col-span-2">
-            <select
-              aria-label="Filter bulan"
-              value={monthFilter}
-              onChange={(e) => setMonthFilter(e.target.value)}
-              className="min-h-[42px] w-full rounded-xl bg-[#F6F7F4] px-3 py-2 text-xs text-[#141916] ring-1 ring-[#141916]/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D6E52]"
+            <button
+              type="button"
+              onClick={() => setMobileFiltersOpen((v) => !v)}
+              aria-expanded={mobileFiltersOpen}
+              className={`min-h-[44px] shrink-0 rounded-xl px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1.5 ring-1 transition-colors cursor-pointer ${
+                mobileFiltersOpen || activeFilterCount > 0
+                  ? "bg-[#E6F4EF] text-[#0D6E52] ring-[#0D6E52]/30"
+                  : "bg-[#F6F7F4] text-[#141916] ring-[#141916]/10"
+              }`}
             >
-              <option value="all">Semua Bulan</option>
-              {availableMonths.map((m) => (
-                <option key={m} value={m}>
-                  Bulan {m}
-                </option>
-              ))}
-            </select>
+              <SlidersHorizontal size={15} weight="duotone" />
+              <span>Filter</span>
+              {activeFilterCount > 0 && (
+                <span className="rounded-full bg-[#0D6E52] text-white px-1.5 py-0.5 font-mono text-[10px] leading-none tabular-nums">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
           </div>
 
-          {/* Type Filter */}
-          <div className="lg:col-span-2">
-            <select
-              aria-label="Filter tipe transaksi"
-              value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value)}
-              className="min-h-[42px] w-full rounded-xl bg-[#F6F7F4] px-3 py-2 text-xs text-[#141916] ring-1 ring-[#141916]/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D6E52]"
-            >
-              <option value="all">Semua Tipe</option>
-              <option value="expense">Pengeluaran</option>
-              <option value="income">Pemasukan</option>
-              <option value="transfer">Transfer</option>
-            </select>
-          </div>
-
-          {/* Needs vs Wants Filter */}
-          <div className="lg:col-span-4">
-            <select
-              aria-label="Filter kebutuhan atau keinginan"
-              value={natureFilter}
-              onChange={(e) => setNatureFilter(e.target.value)}
-              className="min-h-[42px] w-full rounded-xl bg-[#F6F7F4] px-3 py-2 text-xs text-[#141916] ring-1 ring-[#141916]/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D6E52]"
-            >
-              <option value="all">Semua Sifat (Kebutuhan & Keinginan)</option>
-              <option value="need">Hanya Kebutuhan</option>
-              <option value="want">Hanya Keinginan</option>
-            </select>
-          </div>
-
-          {/* Wallet Filter */}
-          <div className="lg:col-span-6">
-            <select
-              aria-label="Filter kantong"
-              value={walletFilter}
-              onChange={(e) => setWalletFilter(e.target.value)}
-              className="min-h-[42px] w-full rounded-xl bg-[#F6F7F4] px-3 py-2 text-xs text-[#141916] ring-1 ring-[#141916]/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D6E52]"
-            >
-              <option value="all">Semua Kantong</option>
-              {session.wallets.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Category Filter */}
-          <div className="lg:col-span-6">
-            <select
-              aria-label="Filter kategori"
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="min-h-[42px] w-full rounded-xl bg-[#F6F7F4] px-3 py-2 text-xs text-[#141916] ring-1 ring-[#141916]/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D6E52]"
-            >
-              <option value="all">Semua Kategori</option>
-              {session.categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {/* Summary Strip */}
-        <div className="pt-3 border-t border-[#141916]/[0.07] flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2 text-[#5A655E]">
-            <Funnel size={14} weight="duotone" className="text-[#0D6E52]" />
-            <span>Menampilkan {filtered.length} transaksi</span>
-            {(search ||
-              monthFilter !== "all" ||
-              typeFilter !== "all" ||
-              natureFilter !== "all" ||
-              walletFilter !== "all" ||
-              categoryFilter !== "all") && (
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="text-[#0D6E52] font-semibold hover:underline cursor-pointer"
+          {/* Mobile Collapsible Filter Grid */}
+          <AnimatePresence initial={false}>
+            {mobileFiltersOpen && (
+              <m.div
+                key="mobile-filters"
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.2, ease: APP_EASE_OUT }}
+                className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 lg:hidden"
               >
-                Reset Filter
-              </button>
+                <select
+                  aria-label="Filter bulan"
+                  value={monthFilter}
+                  onChange={(e) => setMonthFilter(e.target.value)}
+                  className="min-h-[44px] w-full rounded-xl bg-[#F6F7F4] px-3 py-2 text-xs text-[#141916] ring-1 ring-[#141916]/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D6E52]"
+                >
+                  <option value="all">Semua Bulan</option>
+                  {availableMonths.map((mKey) => (
+                    <option key={mKey} value={mKey}>
+                      Bulan {mKey}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  aria-label="Filter tipe transaksi"
+                  value={typeFilter}
+                  onChange={(e) => setTypeFilter(e.target.value)}
+                  className="min-h-[44px] w-full rounded-xl bg-[#F6F7F4] px-3 py-2 text-xs text-[#141916] ring-1 ring-[#141916]/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D6E52]"
+                >
+                  <option value="all">Semua Tipe</option>
+                  <option value="expense">Pengeluaran</option>
+                  <option value="income">Pemasukan</option>
+                  <option value="transfer">Transfer</option>
+                </select>
+
+                <select
+                  aria-label="Filter kebutuhan atau keinginan"
+                  value={natureFilter}
+                  onChange={(e) => setNatureFilter(e.target.value)}
+                  className="min-h-[44px] w-full rounded-xl bg-[#F6F7F4] px-3 py-2 text-xs text-[#141916] ring-1 ring-[#141916]/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D6E52]"
+                >
+                  <option value="all">Semua Sifat (Kebutuhan &amp; Keinginan)</option>
+                  <option value="need">Hanya Kebutuhan</option>
+                  <option value="want">Hanya Keinginan</option>
+                </select>
+
+                <select
+                  aria-label="Filter kantong"
+                  value={walletFilter}
+                  onChange={(e) => setWalletFilter(e.target.value)}
+                  className="min-h-[44px] w-full rounded-xl bg-[#F6F7F4] px-3 py-2 text-xs text-[#141916] ring-1 ring-[#141916]/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D6E52]"
+                >
+                  <option value="all">Semua Kantong</option>
+                  {session.wallets.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  aria-label="Filter kategori"
+                  value={categoryFilter}
+                  onChange={(e) => setCategoryFilter(e.target.value)}
+                  className="sm:col-span-2 min-h-[44px] w-full rounded-xl bg-[#F6F7F4] px-3 py-2 text-xs text-[#141916] ring-1 ring-[#141916]/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D6E52]"
+                >
+                  <option value="all">Semua Kategori</option>
+                  {session.categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </m.div>
             )}
+          </AnimatePresence>
+
+          {/* Desktop Always-Visible Filter Grid */}
+          <div className="hidden lg:grid lg:grid-cols-12 gap-3">
+            <div className="lg:col-span-4 relative">
+              <MagnifyingGlass
+                size={16}
+                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#5A655E]"
+              />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Cari catatan, kategori, kantong..."
+                aria-label="Cari transaksi"
+                className="min-h-[42px] w-full rounded-xl bg-[#F6F7F4] pl-9 pr-3.5 py-2 text-xs text-[#141916] placeholder:text-[#5A655E]/70 ring-1 ring-[#141916]/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D6E52]"
+              />
+            </div>
+
+            <div className="lg:col-span-2">
+              <select
+                aria-label="Filter bulan"
+                value={monthFilter}
+                onChange={(e) => setMonthFilter(e.target.value)}
+                className="min-h-[42px] w-full rounded-xl bg-[#F6F7F4] px-3 py-2 text-xs text-[#141916] ring-1 ring-[#141916]/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D6E52]"
+              >
+                <option value="all">Semua Bulan</option>
+                {availableMonths.map((mKey) => (
+                  <option key={mKey} value={mKey}>
+                    Bulan {mKey}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="lg:col-span-2">
+              <select
+                aria-label="Filter tipe transaksi"
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value)}
+                className="min-h-[42px] w-full rounded-xl bg-[#F6F7F4] px-3 py-2 text-xs text-[#141916] ring-1 ring-[#141916]/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D6E52]"
+              >
+                <option value="all">Semua Tipe</option>
+                <option value="expense">Pengeluaran</option>
+                <option value="income">Pemasukan</option>
+                <option value="transfer">Transfer</option>
+              </select>
+            </div>
+
+            <div className="lg:col-span-4">
+              <select
+                aria-label="Filter kebutuhan atau keinginan"
+                value={natureFilter}
+                onChange={(e) => setNatureFilter(e.target.value)}
+                className="min-h-[42px] w-full rounded-xl bg-[#F6F7F4] px-3 py-2 text-xs text-[#141916] ring-1 ring-[#141916]/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D6E52]"
+              >
+                <option value="all">Semua Sifat (Kebutuhan &amp; Keinginan)</option>
+                <option value="need">Hanya Kebutuhan</option>
+                <option value="want">Hanya Keinginan</option>
+              </select>
+            </div>
+
+            <div className="lg:col-span-6">
+              <select
+                aria-label="Filter kantong"
+                value={walletFilter}
+                onChange={(e) => setWalletFilter(e.target.value)}
+                className="min-h-[42px] w-full rounded-xl bg-[#F6F7F4] px-3 py-2 text-xs text-[#141916] ring-1 ring-[#141916]/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D6E52]"
+              >
+                <option value="all">Semua Kantong</option>
+                {session.wallets.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="lg:col-span-6">
+              <select
+                aria-label="Filter kategori"
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                className="min-h-[42px] w-full rounded-xl bg-[#F6F7F4] px-3 py-2 text-xs text-[#141916] ring-1 ring-[#141916]/10 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D6E52]"
+              >
+                <option value="all">Semua Kategori</option>
+                {session.categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-4 font-mono tabular-nums">
-            <span>
-              Masuk:{" "}
-              <strong className="text-[#0D6E52]">
-                +{formatIDR(summary.income)}
-              </strong>
-            </span>
-            <span>
-              Keluar:{" "}
-              <strong className="text-[#C83E37]">
-                -{formatIDR(summary.expense)}
-              </strong>
-            </span>
-            <span>
-              Selisih:{" "}
-              <strong className="text-[#141916]">
-                {formatIDR(summary.net)}
-              </strong>
-            </span>
+          {/* Summary Strip */}
+          <div className="pt-3 border-t border-[#141916]/[0.07] flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2 text-[#5A655E]">
+              <Funnel size={14} weight="duotone" className="text-[#0D6E52]" />
+              <span>Menampilkan {filtered.length} transaksi</span>
+              {(search || activeFilterCount > 0) && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="text-[#0D6E52] font-semibold hover:underline cursor-pointer"
+                >
+                  Reset Filter
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono tabular-nums">
+              <span>
+                Masuk:{" "}
+                <strong className="text-[#0D6E52]">
+                  +{formatIDR(summary.income)}
+                </strong>
+              </span>
+              <span>
+                Keluar:{" "}
+                <strong className="text-[#C83E37]">
+                  -{formatIDR(summary.expense)}
+                </strong>
+              </span>
+              <span>
+                Selisih:{" "}
+                <strong className="text-[#141916]">
+                  {formatIDR(summary.net)}
+                </strong>
+              </span>
+            </div>
           </div>
-        </div>
-      </BezelCard>
+        </BezelCard>
+      </PageSectionReveal>
 
       {/* Grouped Transaction List */}
       {groupedByDate.length === 0 ? (
@@ -419,7 +559,7 @@ export function TransactionsClient({
           }
         />
       ) : (
-        <div className="space-y-4">
+        <PageSectionReveal index={1} className="space-y-4">
           {groupedByDate.map(([dateKey, items]) => {
             const dailyDelta = items.reduce((acc, tx) => {
               if (tx.type === "income") return acc + tx.amount;
@@ -432,11 +572,11 @@ export function TransactionsClient({
 
             return (
               <BezelCard key={dateKey} innerClassName="p-4 md:p-5">
-                <div className="pb-3 mb-3 border-b border-[#141916]/[0.07] flex items-center justify-between">
+                <div className="pb-3 mb-3 border-b border-[#141916]/[0.07] flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-[#141916]">
                     {formatRelativeDateHeading(dateKey)}
                   </span>
-                  <span className="font-mono text-xs font-medium text-[#5A655E] tabular-nums">
+                  <span className="font-mono text-xs font-medium text-[#5A655E] tabular-nums shrink-0">
                     {dailyDelta >= 0 ? "+" : ""}
                     {formatIDR(dailyDelta)}
                   </span>
@@ -446,15 +586,15 @@ export function TransactionsClient({
                   {items.map((tx) => (
                     <div
                       key={tx.id}
-                      className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
+                      className="py-3 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3"
                     >
-                      <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex items-start sm:items-center gap-3 min-w-0">
                         <span
                           style={{
                             backgroundColor: `${tx.category_color ?? "#0D6E52"}18`,
                             color: tx.category_color ?? "#0D6E52",
                           }}
-                          className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                          className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 mt-0.5 sm:mt-0"
                         >
                           <CategoryIcon
                             name={tx.category_icon}
@@ -462,29 +602,47 @@ export function TransactionsClient({
                             weight="duotone"
                           />
                         </span>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <p className="text-sm font-semibold text-[#141916] truncate">
-                              {tx.note || tx.category_name}
-                            </p>
-                            {tx.type === "expense" && tx.expense_nature && (
-                              <span
-                                className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                                  tx.expense_nature === "want"
-                                    ? "bg-[#C4781A]/15 text-[#9C5C0E]"
-                                    : "bg-[#E6F4EF] text-[#0D6E52]"
-                                }`}
-                              >
-                                {tx.expense_nature === "want"
-                                  ? "Keinginan"
-                                  : "Kebutuhan"}
-                              </span>
-                            )}
-                            {tx.type === "transfer" && tx.admin_fee > 0 && (
-                              <span className="shrink-0 rounded-full bg-[#2B5B84]/12 text-[#2B5B84] px-2 py-0.5 text-[10px] font-mono font-semibold tabular-nums">
-                                Admin {formatIDR(tx.admin_fee)}
-                              </span>
-                            )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                              <p className="text-sm font-semibold text-[#141916] truncate">
+                                {tx.note || tx.category_name}
+                              </p>
+                              {tx.type === "expense" && tx.expense_nature && (
+                                <span
+                                  className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                    tx.expense_nature === "want"
+                                      ? "bg-[#C4781A]/15 text-[#9C5C0E]"
+                                      : "bg-[#E6F4EF] text-[#0D6E52]"
+                                  }`}
+                                >
+                                  {tx.expense_nature === "want"
+                                    ? "Keinginan"
+                                    : "Kebutuhan"}
+                                </span>
+                              )}
+                              {tx.type === "transfer" && tx.admin_fee > 0 && (
+                                <span className="shrink-0 rounded-full bg-[#2B5B84]/12 text-[#2B5B84] px-2 py-0.5 text-[10px] font-mono font-semibold tabular-nums">
+                                  Admin {formatIDR(tx.admin_fee)}
+                                </span>
+                              )}
+                            </div>
+
+                            <span
+                              className={`sm:hidden font-mono text-sm font-semibold tabular-nums shrink-0 ${
+                                tx.type === "income"
+                                  ? "text-[#0D6E52]"
+                                  : tx.type === "expense"
+                                  ? "text-[#C83E37]"
+                                  : "text-[#2B5B84]"
+                              }`}
+                            >
+                              {tx.type === "income"
+                                ? `+${formatIDR(tx.amount)}`
+                                : tx.type === "expense"
+                                ? `-${formatIDR(tx.amount)}`
+                                : formatIDR(tx.amount)}
+                            </span>
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#5A655E] mt-0.5">
                             <span className="font-medium text-[#141916]/80">
@@ -505,7 +663,7 @@ export function TransactionsClient({
                                 <button
                                   type="button"
                                   onClick={() => setPreviewReceiptTx(tx)}
-                                  className="inline-flex items-center gap-1 rounded-md bg-[#E6F4EF] hover:bg-[#D5ECE4] text-[#0D6E52] px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer"
+                                  className="min-h-[32px] sm:min-h-0 inline-flex items-center gap-1 rounded-md bg-[#E6F4EF] hover:bg-[#D5ECE4] text-[#0D6E52] px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer"
                                 >
                                   <Receipt size={12} weight="regular" />
                                   <span>
@@ -523,9 +681,9 @@ export function TransactionsClient({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                      <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0 pl-13 sm:pl-0">
                         <span
-                          className={`font-mono text-sm font-semibold tabular-nums mr-1 ${
+                          className={`hidden sm:inline font-mono text-sm font-semibold tabular-nums mr-1 ${
                             tx.type === "income"
                               ? "text-[#0D6E52]"
                               : tx.type === "expense"
@@ -546,7 +704,7 @@ export function TransactionsClient({
                           onClick={() => setEditingTx(tx)}
                           title="Ubah transaksi"
                           aria-label="Ubah transaksi"
-                          className="min-w-[34px] min-h-[34px] rounded-xl bg-[#F6F7F4] hover:bg-[#EFEFE9] text-[#5A655E] hover:text-[#141916] flex items-center justify-center transition-colors cursor-pointer"
+                          className="min-w-[44px] min-h-[40px] sm:min-w-[36px] sm:min-h-[36px] rounded-xl bg-[#F6F7F4] hover:bg-[#EFEFE9] active:scale-[0.95] text-[#5A655E] hover:text-[#141916] flex items-center justify-center transition-[background-color,color,transform] cursor-pointer"
                         >
                           <PencilSimple size={15} />
                         </button>
@@ -557,7 +715,7 @@ export function TransactionsClient({
                           onClick={() => setDeletingTx(tx)}
                           title="Hapus transaksi & kembalikan saldo"
                           aria-label="Hapus transaksi"
-                          className="min-w-[34px] min-h-[34px] rounded-xl bg-[#F6F7F4] hover:bg-[#C83E37]/10 text-[#5A655E] hover:text-[#C83E37] flex items-center justify-center transition-colors cursor-pointer"
+                          className="min-w-[44px] min-h-[40px] sm:min-w-[36px] sm:min-h-[36px] rounded-xl bg-[#F6F7F4] hover:bg-[#C83E37]/10 active:scale-[0.95] text-[#5A655E] hover:text-[#C83E37] flex items-center justify-center transition-[background-color,color,transform] cursor-pointer"
                         >
                           <Trash size={15} />
                         </button>
@@ -568,7 +726,19 @@ export function TransactionsClient({
               </BezelCard>
             );
           })}
-        </div>
+
+          {hasMoreTransactions && (
+            <div className="flex justify-center pt-2">
+              <button
+                type="button"
+                onClick={() => setVisibleLimit((prev) => prev + 30)}
+                className="min-h-[44px] rounded-full bg-white hover:bg-[#EFEFE9] active:scale-[0.98] text-[#141916] border border-[#141916]/[0.12] px-5 py-2 text-xs font-semibold transition-[background-color,transform] cursor-pointer"
+              >
+                Tampilkan lebih banyak ({filtered.length - visibleLimit} tersisa)
+              </button>
+            </div>
+          )}
+        </PageSectionReveal>
       )}
 
       <ModalSheet
@@ -582,7 +752,10 @@ export function TransactionsClient({
             spaceId={session.activeSpace.id}
             wallets={session.wallets}
             categories={session.categories}
-            onSuccess={() => setAddModalOpen(false)}
+            onSuccess={() => {
+              setAddModalOpen(false);
+              showToast("Transaksi berhasil dicatat");
+            }}
           />
         )}
       </ModalSheet>
@@ -600,18 +773,23 @@ export function TransactionsClient({
             wallets={session.wallets}
             categories={session.categories}
             initialTransaction={editingTx}
-            onSuccess={() => setEditingTx(null)}
+            onSuccess={() => {
+              setEditingTx(null);
+              showToast("Perubahan transaksi disimpan");
+            }}
           />
         )}
       </ModalSheet>
 
-      <CategoryManagerModal
-        open={categoryModalOpen}
-        onClose={() => setCategoryModalOpen(false)}
-        spaceId={session.activeSpace.id}
-        spaceName={session.activeSpace.name}
-        categories={session.categories}
-      />
+      {categoryModalOpen && (
+        <CategoryManagerModal
+          open={categoryModalOpen}
+          onClose={() => setCategoryModalOpen(false)}
+          spaceId={session.activeSpace.id}
+          spaceName={session.activeSpace.name}
+          categories={session.categories}
+        />
+      )}
 
       {reportModalOpen && (
         <ReportDownloadModal

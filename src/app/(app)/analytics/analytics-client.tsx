@@ -3,13 +3,17 @@
 import { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { AnimatePresence, LayoutGroup, motion } from "motion/react";
+import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import {
   ArrowCounterClockwise,
   DownloadSimple,
   ShieldCheck,
   Sparkle,
 } from "@phosphor-icons/react";
+import {
+  AnimatedProgressBar,
+  PageSectionReveal,
+} from "@/components/ui/app-motion";
 import { MaskedMoney } from "@/components/ui/balance-visibility";
 import { BezelCard } from "@/components/ui/bezel-card";
 import { CategoryIcon } from "@/components/ui/category-icon";
@@ -166,7 +170,7 @@ export function AnalyticsClient({
       </div>
 
       {/* KPI Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <PageSectionReveal index={0} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <BezelCard innerClassName="p-4">
           <p className="text-xs text-[#768079]">
             Pemasukan · {formatMonthLabel(selectedMonth)}
@@ -198,9 +202,10 @@ export function AnalyticsClient({
             {analytics.savingsRate}%
           </p>
         </BezelCard>
-      </div>
+      </PageSectionReveal>
 
       {/* Needs vs Wants Detailed Mapping (50/30/20 Guide) */}
+      <PageSectionReveal index={1}>
       <BezelCard innerClassName="space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
@@ -240,24 +245,21 @@ export function AnalyticsClient({
                   : `${analytics.needsWants.needsShareOfExpense}%`}
               </span>
             </div>
-            <div className="h-2 w-full rounded-full bg-[#E5E8E2] overflow-hidden">
-              <div
-                style={{
-                  width: `${Math.min(
-                    100,
-                    analytics.needsWants.hasIncomeBase
-                      ? analytics.needsWants.needsPctOfIncome
-                      : analytics.needsWants.needsShareOfExpense
-                  )}%`,
-                }}
-                className={`h-full rounded-full ${
-                  analytics.needsWants.hasIncomeBase &&
-                  analytics.needsWants.needsPctOfIncome > 50
-                    ? "bg-[#C4781A]"
-                    : "bg-[#0D6E52]"
-                }`}
-              />
-            </div>
+            <AnimatedProgressBar
+              percentage={
+                analytics.needsWants.hasIncomeBase
+                  ? analytics.needsWants.needsPctOfIncome
+                  : analytics.needsWants.needsShareOfExpense
+              }
+              colorClass={
+                analytics.needsWants.hasIncomeBase &&
+                analytics.needsWants.needsPctOfIncome > 50
+                  ? "bg-[#C4781A]"
+                  : "bg-[#0D6E52]"
+              }
+              trackClass="bg-[#E5E8E2]"
+              heightClass="h-2"
+            />
             <p className="text-[11px] text-[#768079] flex items-center justify-between">
               <span>{analytics.needsWants.needsCount} transaksi</span>
               <span className="font-mono font-medium text-[#141916] tabular-nums">
@@ -285,24 +287,22 @@ export function AnalyticsClient({
                   : `${analytics.needsWants.wantsShareOfExpense}%`}
               </span>
             </div>
-            <div className="h-2 w-full rounded-full bg-[#E5E8E2] overflow-hidden">
-              <div
-                style={{
-                  width: `${Math.min(
-                    100,
-                    analytics.needsWants.hasIncomeBase
-                      ? analytics.needsWants.wantsPctOfIncome
-                      : analytics.needsWants.wantsShareOfExpense
-                  )}%`,
-                }}
-                className={`h-full rounded-full ${
-                  analytics.needsWants.hasIncomeBase &&
-                  analytics.needsWants.wantsPctOfIncome > 30
-                    ? "bg-[#C83E37]"
-                    : "bg-[#C4781A]"
-                }`}
-              />
-            </div>
+            <AnimatedProgressBar
+              percentage={
+                analytics.needsWants.hasIncomeBase
+                  ? analytics.needsWants.wantsPctOfIncome
+                  : analytics.needsWants.wantsShareOfExpense
+              }
+              colorClass={
+                analytics.needsWants.hasIncomeBase &&
+                analytics.needsWants.wantsPctOfIncome > 30
+                  ? "bg-[#C83E37]"
+                  : "bg-[#C4781A]"
+              }
+              trackClass="bg-[#E5E8E2]"
+              heightClass="h-2"
+              delay={0.1}
+            />
             <p className="text-[11px] text-[#768079] flex items-center justify-between">
               <span>{analytics.needsWants.wantsCount} transaksi</span>
               <span className="font-mono font-medium text-[#141916] tabular-nums">
@@ -322,19 +322,17 @@ export function AnalyticsClient({
                   : "—"}
               </span>
             </div>
-            <div className="h-2 w-full rounded-full bg-white/80 overflow-hidden">
-              <div
-                style={{
-                  width: `${Math.min(
-                    100,
-                    analytics.needsWants.hasIncomeBase
-                      ? analytics.needsWants.savingsPctOfIncome
-                      : 0
-                  )}%`,
-                }}
-                className="h-full rounded-full bg-[#0D6E52]"
-              />
-            </div>
+            <AnimatedProgressBar
+              percentage={
+                analytics.needsWants.hasIncomeBase
+                  ? analytics.needsWants.savingsPctOfIncome
+                  : 0
+              }
+              colorClass="bg-[#0D6E52]"
+              trackClass="bg-white/80"
+              heightClass="h-2"
+              delay={0.14}
+            />
             <p className="text-[11px] text-[#0D6E52]/85 flex items-center justify-between">
               <span>
                 {analytics.needsWants.hasIncomeBase
@@ -446,9 +444,10 @@ export function AnalyticsClient({
           </div>
         </div>
       </BezelCard>
+      </PageSectionReveal>
 
       {/* Charts Row 1 */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <PageSectionReveal index={2} className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <BezelCard className="lg:col-span-7">
           <div className="mb-4">
             <h2 className="text-base font-medium tracking-tight text-[#141916]">
@@ -477,10 +476,10 @@ export function AnalyticsClient({
             onSelectCategory={setSelectedCategoryId}
           />
         </BezelCard>
-      </div>
+      </PageSectionReveal>
 
       {/* Charts Row 2 */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <PageSectionReveal index={3} className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <BezelCard className="lg:col-span-6">
           <div className="mb-4">
             <h2 className="text-base font-medium tracking-tight text-[#141916]">
@@ -504,7 +503,7 @@ export function AnalyticsClient({
           </div>
           <WalletDistributionBarChart wallets={session.wallets} />
         </BezelCard>
-      </div>
+      </PageSectionReveal>
 
       {/* Category Breakdown List */}
       <BezelCard>
@@ -545,7 +544,7 @@ export function AnalyticsClient({
                 const isDimmed = selectedCategoryId !== null && !isSelected;
 
                 return (
-                  <motion.div
+                  <m.div
                     layout
                     key={cat.category_id}
                     transition={{
@@ -589,22 +588,19 @@ export function AnalyticsClient({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-4 sm:min-w-[260px] justify-end">
-                        <div className="w-28 h-1.5 rounded-full overflow-hidden hidden sm:block bg-[#E5E8E2]">
-                          <div
-                            style={{
-                              width: `${Math.min(100, cat.percentage)}%`,
-                              backgroundColor: isSelected
-                                ? "#0D6E52"
-                                : cat.color,
-                            }}
-                            className="h-full rounded-full"
+                      <div className="flex items-center justify-between sm:justify-end gap-3 sm:gap-4 w-full sm:w-auto sm:min-w-[260px]">
+                        <div className="flex-1 sm:flex-none sm:w-28">
+                          <AnimatedProgressBar
+                            percentage={cat.percentage}
+                            barColor={isSelected ? "#0D6E52" : cat.color}
+                            trackClass="bg-[#E5E8E2]"
+                            heightClass="h-1.5"
                           />
                         </div>
-                        <span className="font-mono text-xs tabular-nums w-11 text-right text-[#5A655E]">
+                        <span className="font-mono text-xs tabular-nums w-10 text-right text-[#5A655E] shrink-0">
                           {cat.percentage}%
                         </span>
-                        <span className="font-mono text-sm font-medium tabular-nums min-w-[115px] text-right text-[#141916]">
+                        <span className="font-mono text-sm font-medium tabular-nums sm:min-w-[115px] text-right text-[#141916] shrink-0">
                           {formatIDR(cat.amount)}
                         </span>
                       </div>
@@ -612,7 +608,7 @@ export function AnalyticsClient({
 
                     <AnimatePresence>
                       {isSelected && focusedCategoryTransactions.length > 0 && (
-                        <motion.div
+                        <m.div
                           initial={{ opacity: 0, y: -4 }}
                           animate={{ opacity: 1, y: 0 }}
                           exit={{ opacity: 0, y: -4 }}
@@ -643,10 +639,10 @@ export function AnalyticsClient({
                               </div>
                             ))}
                           </div>
-                        </motion.div>
+                        </m.div>
                       )}
                     </AnimatePresence>
-                  </motion.div>
+                  </m.div>
                 );
               })}
             </div>

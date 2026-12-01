@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { LayoutGroup, motion } from "motion/react";
+import { LayoutGroup, m } from "motion/react";
 import {
   ArrowCounterClockwise,
   ArrowDownLeft,
@@ -24,10 +24,15 @@ import {
   BalanceToggleButton,
   MaskedMoney,
 } from "@/components/ui/balance-visibility";
+import {
+  AnimatedProgressBar,
+  PageSectionReveal,
+} from "@/components/ui/app-motion";
 import { BezelCard } from "@/components/ui/bezel-card";
 import { CategoryIcon } from "@/components/ui/category-icon";
 import { EmptyState, SkeletonBlock } from "@/components/ui/empty-state";
 import { ModalSheet } from "@/components/ui/modal-sheet";
+import { useToast } from "@/components/ui/toast";
 
 const TransactionForm = dynamic(
   () =>
@@ -112,6 +117,7 @@ export function DashboardClient({
     savingsRate: number;
   };
 }) {
+  const { showToast } = useToast();
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [txDefaultType, setTxDefaultType] =
     useState<TransactionType>("expense");
@@ -200,7 +206,7 @@ export function DashboardClient({
       </div>
 
       {/* Row 1: Balance Hero (7 cols) + Multi-Kantong (5 cols) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <PageSectionReveal index={0} className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <BezelCard variant="teal-hero" className="lg:col-span-7">
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -338,7 +344,7 @@ export function DashboardClient({
                         : 0;
 
                     return (
-                      <motion.button
+                      <m.button
                         layout
                         key={w.id}
                         type="button"
@@ -378,7 +384,7 @@ export function DashboardClient({
                         <span className="font-mono text-xs font-medium tabular-nums shrink-0 text-[#141916]">
                           <MaskedMoney amount={w.balance} maskLength={5} />
                         </span>
-                      </motion.button>
+                      </m.button>
                     );
                   })}
                 </div>
@@ -402,10 +408,10 @@ export function DashboardClient({
             </Link>
           </div>
         </BezelCard>
-      </div>
+      </PageSectionReveal>
 
       {/* Row 2: Main Cashflow Chart (7 cols) + Category Breakdown (5 cols) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <PageSectionReveal index={1} className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <BezelCard className="lg:col-span-7">
           <div className="flex items-center justify-between mb-4">
             <div>
@@ -451,10 +457,10 @@ export function DashboardClient({
             totalExpense={analytics.monthExpense}
           />
         </BezelCard>
-      </div>
+      </PageSectionReveal>
 
       {/* Row 3: Recent Transactions (7 cols) + Budgets & Split Bill (5 cols) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <PageSectionReveal index={2} className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <BezelCard className="lg:col-span-7">
           <div className="flex items-center justify-between mb-4">
             <div>
@@ -494,41 +500,58 @@ export function DashboardClient({
               {recentTransactions.map((tx) => (
                 <div
                   key={tx.id}
-                  className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
+                  className="py-3 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3"
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-9 h-9 rounded-lg bg-[#F6F7F4] border border-[#141916]/[0.06] text-[#5A655E] flex items-center justify-center shrink-0">
+                  <div className="flex items-start sm:items-center gap-3 min-w-0">
+                    <span className="w-9 h-9 rounded-lg bg-[#F6F7F4] border border-[#141916]/[0.06] text-[#5A655E] flex items-center justify-center shrink-0 mt-0.5 sm:mt-0">
                       <CategoryIcon
                         name={tx.category_icon}
                         size={16}
                         weight="regular"
                       />
                     </span>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <p className="text-xs font-medium text-[#141916] truncate">
-                          {tx.note || tx.category_name}
-                        </p>
-                        {tx.type === "expense" && tx.expense_nature && (
-                          <span
-                            className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
-                              tx.expense_nature === "want"
-                                ? "bg-[#C4781A]/15 text-[#9C5C0E]"
-                                : "bg-[#E6F4EF] text-[#0D6E52]"
-                            }`}
-                          >
-                            {tx.expense_nature === "want"
-                              ? "Keinginan"
-                              : "Kebutuhan"}
-                          </span>
-                        )}
-                        {tx.type === "transfer" && tx.admin_fee > 0 && (
-                          <span className="shrink-0 rounded-full bg-[#2B5B84]/12 text-[#2B5B84] px-1.5 py-0.5 text-[10px] font-mono font-semibold tabular-nums">
-                            Admin {formatIDR(tx.admin_fee)}
-                          </span>
-                        )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                          <p className="text-xs font-medium text-[#141916] truncate">
+                            {tx.note || tx.category_name}
+                          </p>
+                          {tx.type === "expense" && tx.expense_nature && (
+                            <span
+                              className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                                tx.expense_nature === "want"
+                                  ? "bg-[#C4781A]/15 text-[#9C5C0E]"
+                                  : "bg-[#E6F4EF] text-[#0D6E52]"
+                              }`}
+                            >
+                              {tx.expense_nature === "want"
+                                ? "Keinginan"
+                                : "Kebutuhan"}
+                            </span>
+                          )}
+                          {tx.type === "transfer" && tx.admin_fee > 0 && (
+                            <span className="shrink-0 rounded-full bg-[#2B5B84]/12 text-[#2B5B84] px-1.5 py-0.5 text-[10px] font-mono font-semibold tabular-nums">
+                              Admin {formatIDR(tx.admin_fee)}
+                            </span>
+                          )}
+                        </div>
+                        <span
+                          className={`sm:hidden font-mono text-xs font-semibold tabular-nums shrink-0 ${
+                            tx.type === "income"
+                              ? "text-[#0D6E52]"
+                              : tx.type === "expense"
+                              ? "text-[#C83E37]"
+                              : "text-[#5A655E]"
+                          }`}
+                        >
+                          {tx.type === "income"
+                            ? `+${formatIDR(tx.amount)}`
+                            : tx.type === "expense"
+                            ? `-${formatIDR(tx.amount)}`
+                            : formatIDR(tx.amount)}
+                        </span>
                       </div>
-                      <p className="text-[11px] text-[#768079] truncate">
+                      <p className="text-[11px] text-[#768079] truncate mt-0.5">
                         {tx.category_name} · {tx.wallet_name}
                         {tx.destination_wallet_name
                           ? ` → ${tx.destination_wallet_name}`
@@ -538,20 +561,20 @@ export function DashboardClient({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center justify-end gap-1.5 shrink-0 pl-12 sm:pl-0">
                     {tx.receipt_path && (
                       <button
                         type="button"
                         onClick={() => setPreviewReceiptTx(tx)}
                         title={tx.receipt_note || "Lihat foto nota"}
-                        className="inline-flex items-center gap-1 rounded-md bg-[#E6F4EF] hover:bg-[#D5ECE4] text-[#0D6E52] px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer"
+                        className="min-h-[36px] sm:min-h-0 inline-flex items-center gap-1 rounded-lg sm:rounded-md bg-[#E6F4EF] hover:bg-[#D5ECE4] text-[#0D6E52] px-2.5 sm:px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer"
                       >
                         <Receipt size={12} weight="regular" />
                         <span>Nota</span>
                       </button>
                     )}
                     <span
-                      className={`font-mono text-xs font-medium tabular-nums shrink-0 ${
+                      className={`hidden sm:inline font-mono text-xs font-medium tabular-nums shrink-0 ${
                         tx.type === "income"
                           ? "text-[#0D6E52]"
                           : tx.type === "expense"
@@ -570,9 +593,9 @@ export function DashboardClient({
                       onClick={() => setEditingTx(tx)}
                       title="Ubah transaksi"
                       aria-label="Ubah transaksi"
-                      className="min-w-[30px] min-h-[30px] rounded-lg bg-[#F6F7F4] hover:bg-[#EFEFE9] text-[#5A655E] hover:text-[#141916] flex items-center justify-center transition-colors cursor-pointer"
+                      className="min-w-[40px] min-h-[36px] sm:min-w-[32px] sm:min-h-[32px] rounded-lg bg-[#F6F7F4] hover:bg-[#EFEFE9] active:scale-[0.95] text-[#5A655E] hover:text-[#141916] flex items-center justify-center transition-[background-color,color,transform] cursor-pointer"
                     >
-                      <PencilSimple size={13} weight="regular" />
+                      <PencilSimple size={14} weight="regular" />
                     </button>
                   </div>
                 </div>
@@ -754,7 +777,7 @@ export function DashboardClient({
                           : "bg-[#0D6E52]";
 
                       return (
-                        <motion.button
+                        <m.button
                           layout
                           key={b.id}
                           type="button"
@@ -783,15 +806,13 @@ export function DashboardClient({
                               ({b.percentage}%)
                             </span>
                           </div>
-                          <div className="h-1.5 w-full rounded-full overflow-hidden bg-[#E5E8E2]">
-                            <div
-                              className={`h-full rounded-full ${barColor}`}
-                              style={{
-                                width: `${Math.min(100, b.percentage)}%`,
-                              }}
-                            />
-                          </div>
-                        </motion.button>
+                          <AnimatedProgressBar
+                            percentage={b.percentage}
+                            colorClass={barColor}
+                            trackClass="bg-[#E5E8E2]"
+                            heightClass="h-1.5"
+                          />
+                        </m.button>
                       );
                     })}
                   </div>
@@ -835,7 +856,7 @@ export function DashboardClient({
             </div>
           </BezelCard>
         </div>
-      </div>
+      </PageSectionReveal>
 
       {/* Transaction Modal */}
       <ModalSheet
@@ -850,7 +871,10 @@ export function DashboardClient({
             wallets={session.wallets}
             categories={session.categories}
             defaultType={txDefaultType}
-            onSuccess={() => setTxModalOpen(false)}
+            onSuccess={() => {
+              setTxModalOpen(false);
+              showToast("Transaksi berhasil dicatat");
+            }}
           />
         )}
       </ModalSheet>
@@ -868,7 +892,10 @@ export function DashboardClient({
             wallets={session.wallets}
             categories={session.categories}
             initialTransaction={editingTx}
-            onSuccess={() => setEditingTx(null)}
+            onSuccess={() => {
+              setEditingTx(null);
+              showToast("Perubahan transaksi disimpan");
+            }}
           />
         )}
       </ModalSheet>

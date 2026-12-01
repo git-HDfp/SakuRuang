@@ -7,7 +7,11 @@ export default async function RegisterPage({
 }) {
   const params = await searchParams;
   const query = new URLSearchParams({ mode: "signup" });
-  if (params.next && params.next.startsWith("/")) {
+  if (
+    params.next &&
+    params.next.startsWith("/") &&
+    !params.next.startsWith("//")
+  ) {
     query.set("next", params.next);
   }
 

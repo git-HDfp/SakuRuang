@@ -65,6 +65,11 @@ const getAuthUserId = cache(async (): Promise<string | null> => {
   return user?.id ?? null;
 });
 
+export const hasAuthenticatedUser = cache(async (): Promise<boolean> => {
+  const userId = await getAuthUserId();
+  return Boolean(userId);
+});
+
 export const getCurrentUserProfile = cache(
   async (): Promise<{
     profile: Profile | null;

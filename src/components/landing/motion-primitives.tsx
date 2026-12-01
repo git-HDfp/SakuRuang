@@ -16,11 +16,40 @@ import {
   useScroll,
   useSpring,
   useTransform,
+  useVelocity,
 } from "motion/react";
 
 export const EASE_OUT_EXPO: [number, number, number, number] = [
   0.16, 1, 0.3, 1,
 ];
+
+/**
+ * Lightweight IntersectionObserver hook to pause infinite CSS animations offscreen.
+ */
+export function useOffscreenPause<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [paused, setPaused] = useState(false);
+
+  useEffect(() => {
+    const node = ref.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) {
+          setPaused(!entry.isIntersecting);
+        }
+      },
+      { rootMargin: "120px 0px", threshold: 0 }
+    );
+
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  return { ref, paused };
+}
 
 interface WordRevealProps {
   text: string;
@@ -38,12 +67,11 @@ export function WordReveal({
   className = "",
   trigger = "inView",
   delay = 0,
-  stagger = 0.042,
+  stagger = 0.036,
   outlineWords = [],
   accentWords = [],
   as = "span",
 }: WordRevealProps) {
-  const prefersReduced = useReducedMotion();
   const words = useMemo(() => text.split(" "), [text]);
 
   const outlineSet = useMemo(
@@ -75,7 +103,7 @@ export function WordReveal({
               className="inline-block overflow-hidden align-top pb-[0.12em] -mb-[0.12em]"
             >
               <m.span
-                initial={prefersReduced ? false : { y: "108%" }}
+                initial={{ y: "105%" }}
                 {...(trigger === "mount"
                   ? { animate: { y: "0%" } }
                   : {
@@ -83,11 +111,11 @@ export function WordReveal({
                       viewport: { once: true, amount: 0.35 },
                     })}
                 transition={{
-                  duration: 0.78,
+                  duration: 0.62,
                   delay: delay + index * stagger,
                   ease: EASE_OUT_EXPO,
                 }}
-                className={`inline-block will-change-transform ${wordClass}`}
+                className={`inline-block ${wordClass}`}
               >
                 {word}
               </m.span>
@@ -118,8 +146,8 @@ interface RedactRevealProps {
 export function RedactReveal({
   children,
   trigger = "mount",
-  wordDelay = 0.28,
-  barDelay = 0.78,
+  wordDelay = 0.16,
+  barDelay = 0.48,
   barTone = "emerald",
   className = "",
 }: RedactRevealProps) {
@@ -130,7 +158,7 @@ export function RedactReveal({
     <span className={`relative inline-block align-top ${className}`}>
       <span className="inline-block overflow-hidden align-top pb-[0.12em] -mb-[0.12em]">
         <m.span
-          initial={prefersReduced ? false : { y: "108%" }}
+          initial={{ y: "105%" }}
           {...(trigger === "mount"
             ? { animate: { y: "0%" } }
             : {
@@ -138,11 +166,11 @@ export function RedactReveal({
                 viewport: { once: true, amount: 0.4 },
               })}
           transition={{
-            duration: 0.82,
+            duration: 0.65,
             delay: wordDelay,
             ease: EASE_OUT_EXPO,
           }}
-          className="inline-block will-change-transform"
+          className="inline-block"
         >
           {children}
         </m.span>
@@ -158,12 +186,12 @@ export function RedactReveal({
                 viewport: { once: true, amount: 0.4 },
               })}
           transition={{
-            duration: 0.65,
+            duration: 0.56,
             delay: barDelay,
             ease: EASE_OUT_EXPO,
           }}
           style={{ transformOrigin: "right center" }}
-          className={`pointer-events-none absolute -inset-x-[0.06em] top-[0.02em] bottom-[0.04em] rounded-[3px] will-change-transform ${barColor}`}
+          className={`pointer-events-none absolute -inset-x-[0.06em] top-[0.02em] bottom-[0.04em] rounded-[3px] ${barColor}`}
         />
       )}
     </span>
@@ -176,21 +204,19 @@ interface DrawRuleProps {
 }
 
 export function DrawRule({ className = "", delay = 0 }: DrawRuleProps) {
-  const prefersReduced = useReducedMotion();
-
   return (
     <div className={`w-full overflow-hidden ${className}`}>
       <m.div
-        initial={prefersReduced ? false : { scaleX: 0 }}
+        initial={{ scaleX: 0 }}
         whileInView={{ scaleX: 1 }}
         viewport={{ once: true, amount: 0.4 }}
         transition={{
-          duration: 0.95,
+          duration: 0.85,
           delay,
           ease: EASE_OUT_EXPO,
         }}
         style={{ transformOrigin: "left center" }}
-        className="h-px w-full bg-[#141916]/[0.12] will-change-transform"
+        className="h-px w-full bg-[#141916]/[0.12]"
       />
     </div>
   );
@@ -209,27 +235,20 @@ export function ClipReveal({
   trigger = "inView",
   delay = 0,
 }: ClipRevealProps) {
-  const prefersReduced = useReducedMotion();
-
-  if (prefersReduced) {
-    return <div className={className}>{children}</div>;
-  }
-
   return (
     <m.div
-      initial={{ clipPath: "inset(16% 0% 0% 0%)", opacity: 0, y: 18 }}
+      initial={{ opacity: 0, y: 16 }}
       {...(trigger === "mount"
-        ? { animate: { clipPath: "inset(0% 0% 0% 0%)", opacity: 1, y: 0 } }
+        ? { animate: { opacity: 1, y: 0 } }
         : {
             whileInView: {
-              clipPath: "inset(0% 0% 0% 0%)",
               opacity: 1,
               y: 0,
             },
-            viewport: { once: true, amount: 0.16 },
+            viewport: { once: true, amount: 0.14 },
           })}
       transition={{
-        duration: 0.95,
+        duration: 0.65,
         delay,
         ease: EASE_OUT_EXPO,
       }}
@@ -249,20 +268,27 @@ interface MagneticWrapProps {
 export function MagneticWrap({
   children,
   className = "",
-  strength = 0.22,
+  strength = 0.2,
 }: MagneticWrapProps) {
   const prefersReduced = useReducedMotion();
   const ref = useRef<HTMLDivElement>(null);
+  const rectRef = useRef<DOMRect | null>(null);
   const rawX = useMotionValue(0);
   const rawY = useMotionValue(0);
   const x = useSpring(rawX, { stiffness: 260, damping: 20, mass: 0.4 });
   const y = useSpring(rawY, { stiffness: 260, damping: 20, mass: 0.4 });
 
+  function handlePointerEnter(e: React.PointerEvent<HTMLDivElement>) {
+    if (prefersReduced || e.pointerType === "touch") return;
+    if (ref.current) {
+      rectRef.current = ref.current.getBoundingClientRect();
+    }
+  }
+
   function handlePointerMove(e: React.PointerEvent<HTMLDivElement>) {
     if (prefersReduced || e.pointerType === "touch") return;
-    const node = ref.current;
-    if (!node) return;
-    const rect = node.getBoundingClientRect();
+    const rect = rectRef.current;
+    if (!rect) return;
     const offsetX = e.clientX - (rect.left + rect.width / 2);
     const offsetY = e.clientY - (rect.top + rect.height / 2);
     rawX.set(offsetX * strength);
@@ -270,6 +296,7 @@ export function MagneticWrap({
   }
 
   function handlePointerLeave() {
+    rectRef.current = null;
     rawX.set(0);
     rawY.set(0);
   }
@@ -277,13 +304,72 @@ export function MagneticWrap({
   return (
     <m.div
       ref={ref}
+      onPointerEnter={handlePointerEnter}
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
       style={prefersReduced ? undefined : { x, y }}
-      className={`inline-block will-change-transform ${className}`}
+      className={`inline-block ${className}`}
     >
       {children}
     </m.div>
+  );
+}
+
+/**
+ * Subtle GPU-composited 3D pointer tilt for desktop showcase cards (zero React re-render).
+ */
+export function TiltCard({
+  children,
+  className = "",
+  maxTilt = 2.2,
+}: {
+  children: ReactNode;
+  className?: string;
+  maxTilt?: number;
+}) {
+  const prefersReduced = useReducedMotion();
+  const ref = useRef<HTMLDivElement>(null);
+  const rectRef = useRef<DOMRect | null>(null);
+  const rawRotateX = useMotionValue(0);
+  const rawRotateY = useMotionValue(0);
+  const rotateX = useSpring(rawRotateX, { stiffness: 220, damping: 24, mass: 0.4 });
+  const rotateY = useSpring(rawRotateY, { stiffness: 220, damping: 24, mass: 0.4 });
+
+  function handlePointerEnter(e: React.PointerEvent<HTMLDivElement>) {
+    if (prefersReduced || e.pointerType === "touch") return;
+    if (ref.current) {
+      rectRef.current = ref.current.getBoundingClientRect();
+    }
+  }
+
+  function handlePointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    if (prefersReduced || e.pointerType === "touch") return;
+    const rect = rectRef.current;
+    if (!rect || rect.width === 0 || rect.height === 0) return;
+    const px = (e.clientX - rect.left) / rect.width - 0.5;
+    const py = (e.clientY - rect.top) / rect.height - 0.5;
+    rawRotateY.set(px * maxTilt * 2);
+    rawRotateX.set(-py * maxTilt * 2);
+  }
+
+  function handlePointerLeave() {
+    rectRef.current = null;
+    rawRotateX.set(0);
+    rawRotateY.set(0);
+  }
+
+  return (
+    <div style={{ perspective: 1100 }} className={className}>
+      <m.div
+        ref={ref}
+        onPointerEnter={handlePointerEnter}
+        onPointerMove={handlePointerMove}
+        onPointerLeave={handlePointerLeave}
+        style={prefersReduced ? undefined : { rotateX, rotateY }}
+      >
+        {children}
+      </m.div>
+    </div>
   );
 }
 
@@ -295,7 +381,7 @@ interface ScrubWordProps {
 }
 
 function ScrubWord({ word, progress, range, isHighlight }: ScrubWordProps) {
-  const opacity = useTransform(progress, range, [0.16, 1]);
+  const opacity = useTransform(progress, range, [0.18, 1]);
 
   return (
     <m.span
@@ -322,7 +408,7 @@ export function ScrollWordScrub({
   const containerRef = useRef<HTMLParagraphElement>(null);
   const { scrollYProgress } = useScroll({
     target: containerRef,
-    offset: ["start 0.86", "end 0.44"],
+    offset: ["start 0.86", "end 0.46"],
   });
 
   const words = useMemo(() => text.split(" "), [text]);
@@ -385,13 +471,20 @@ export function VelocityMarqueeRibbon({
 }: VelocityMarqueeRibbonProps) {
   const prefersReduced = useReducedMotion();
   const containerRef = useRef<HTMLDivElement>(null);
-  const { scrollYProgress } = useScroll({
+  const { scrollYProgress, scrollY } = useScroll({
     target: containerRef,
     offset: ["start end", "end start"],
   });
 
-  const topX = useTransform(scrollYProgress, [0, 1], ["-6%", "6%"]);
-  const bottomX = useTransform(scrollYProgress, [0, 1], ["6%", "-8%"]);
+  const scrollVelocity = useVelocity(scrollY);
+  const smoothSkew = useSpring(
+    useTransform(scrollVelocity, [-2400, 0, 2400], [-3.5, 0, 3.5]),
+    { stiffness: 180, damping: 26, mass: 0.4 }
+  );
+
+  // w-max ensures percentage translates smoothly relative to full text width (even at 360px)
+  const topX = useTransform(scrollYProgress, [0, 1], ["-18%", "2%"]);
+  const bottomX = useTransform(scrollYProgress, [0, 1], ["2%", "-18%"]);
 
   return (
     <div
@@ -402,15 +495,15 @@ export function VelocityMarqueeRibbon({
     >
       <m.p
         aria-hidden="true"
-        style={prefersReduced ? undefined : { x: topX }}
-        className="whitespace-nowrap font-semibold tracking-[-0.035em] leading-[1.02] text-[clamp(38px,7.2vw,108px)] text-[#141916] will-change-transform"
+        style={prefersReduced ? undefined : { x: topX, skewX: smoothSkew }}
+        className="w-max whitespace-nowrap font-semibold tracking-[-0.035em] leading-[1.02] text-[clamp(36px,7.2vw,104px)] text-[#141916]"
       >
         {topText} &nbsp; {topText}
       </m.p>
       <m.p
         aria-hidden="true"
-        style={prefersReduced ? undefined : { x: bottomX }}
-        className="mt-1 whitespace-nowrap font-semibold tracking-[-0.035em] leading-[1.02] text-[clamp(38px,7.2vw,108px)] text-outline-light will-change-transform"
+        style={prefersReduced ? undefined : { x: bottomX, skewX: smoothSkew }}
+        className="mt-1 w-max whitespace-nowrap font-semibold tracking-[-0.035em] leading-[1.02] text-[clamp(36px,7.2vw,104px)] text-outline-light"
       >
         {bottomText} &nbsp; {bottomText}
       </m.p>
@@ -426,24 +519,25 @@ interface CountUpMetricProps {
   className?: string;
 }
 
+/**
+ * Zero-rerender count-up metric using direct DOM textContent updates via rAF.
+ */
 export function CountUpMetric({
   target,
   prefix = "",
   suffix = "",
-  durationMs = 1100,
+  durationMs = 950,
   className = "",
 }: CountUpMetricProps) {
   const prefersReduced = useReducedMotion();
   const ref = useRef<HTMLSpanElement>(null);
   const isInView = useInView(ref, { once: true, amount: 0.6 });
-  const [displayValue, setDisplayValue] = useState<number>(
-    prefersReduced ? target : 0
-  );
 
   useEffect(() => {
-    if (!isInView) return;
+    const node = ref.current;
+    if (!node || !isInView) return;
     if (prefersReduced || target === 0) {
-      setDisplayValue(target);
+      node.textContent = `${prefix}${target}${suffix}`;
       return;
     }
 
@@ -454,8 +548,9 @@ export function CountUpMetric({
       const elapsed = now - startTime;
       const progress = Math.min(1, elapsed / durationMs);
       const eased = 1 - Math.pow(1 - progress, 3);
-      setDisplayValue(Math.round(target * eased));
-
+      if (ref.current) {
+        ref.current.textContent = `${prefix}${Math.round(target * eased)}${suffix}`;
+      }
       if (progress < 1) {
         rafId = requestAnimationFrame(tick);
       }
@@ -463,12 +558,12 @@ export function CountUpMetric({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [isInView, prefersReduced, target, durationMs]);
+  }, [isInView, prefersReduced, target, prefix, suffix, durationMs]);
 
   return (
     <span ref={ref} className={`font-mono tabular-nums ${className}`}>
       {prefix}
-      {displayValue}
+      {target}
       {suffix}
     </span>
   );
@@ -484,7 +579,7 @@ interface SectionProgressRailProps {
   sections: ProgressRailSection[];
 }
 
-export function SectionProgressRail({ sections }: SectionProgressRailProps) {
+function DesktopProgressRailInner({ sections }: SectionProgressRailProps) {
   const [activeId, setActiveId] = useState<string>(sections[0]?.id ?? "");
   const { scrollYProgress } = useScroll();
   const scaleY = useSpring(scrollYProgress, {
@@ -547,7 +642,7 @@ export function SectionProgressRail({ sections }: SectionProgressRailProps) {
                 }`}
               >
                 <span
-                  className={`block h-1.5 rounded-full transition-all duration-300 ${
+                  className={`block h-1.5 rounded-full transition-[width,background-color] duration-300 ${
                     isActive
                       ? "w-4 bg-[#0D6E52]"
                       : "w-1.5 bg-[#141916]/20 group-hover:bg-[#141916]/50"
@@ -561,4 +656,22 @@ export function SectionProgressRail({ sections }: SectionProgressRailProps) {
       </ul>
     </nav>
   );
+}
+
+/**
+ * Only mounts scroll & intersection observers on xl+ screens (>=1280px).
+ */
+export function SectionProgressRail({ sections }: SectionProgressRailProps) {
+  const [isXl, setIsXl] = useState(false);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1280px)");
+    setIsXl(mq.matches);
+    const handler = (e: MediaQueryListEvent) => setIsXl(e.matches);
+    mq.addEventListener("change", handler);
+    return () => mq.removeEventListener("change", handler);
+  }, []);
+
+  if (!isXl) return null;
+  return <DesktopProgressRailInner sections={sections} />;
 }

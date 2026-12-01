@@ -1,10 +1,14 @@
 "use client";
 
 import { useEffect } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import {
+  AnimatePresence,
+  type PanInfo,
+  m,
+  useDragControls,
+} from "motion/react";
 import { Trash, Warning, X } from "@phosphor-icons/react";
-
-const EASE_OUT: [number, number, number, number] = [0.22, 1, 0.36, 1];
+import { APP_EASE_OUT } from "./app-motion";
 
 export interface ConfirmDialogDetailItem {
   label: string;
@@ -38,14 +42,33 @@ export function ConfirmDialog({
   variant?: "danger" | "warning";
   isPending?: boolean;
 }) {
+  const dragControls = useDragControls();
+
   useEffect(() => {
-    if (!open || isPending) return;
+    if (!open) return;
+
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !isPending) onClose();
     }
+
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [open, isPending, onClose]);
+
+  function handleDragEnd(
+    _event: MouseEvent | TouchEvent | PointerEvent,
+    info: PanInfo
+  ) {
+    if (!isPending && (info.offset.y > 80 || info.velocity.y > 450)) {
+      onClose();
+    }
+  }
 
   const isDanger = variant === "danger";
 
@@ -54,11 +77,11 @@ export function ConfirmDialog({
       {open && (
         <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4">
           {/* Backdrop */}
-          <motion.div
+          <m.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.16, ease: EASE_OUT }}
+            transition={{ duration: 0.16, ease: APP_EASE_OUT }}
             onClick={() => {
               if (!isPending) onClose();
             }}
@@ -66,23 +89,36 @@ export function ConfirmDialog({
           />
 
           {/* Dialog Panel */}
-          <motion.div
+          <m.div
             role="alertdialog"
             aria-modal="true"
             aria-labelledby="confirm-dialog-title"
             aria-describedby="confirm-dialog-desc"
-            initial={{ opacity: 0, y: 16, scale: 0.98 }}
+            drag="y"
+            dragControls={dragControls}
+            dragListener={false}
+            dragConstraints={{ top: 0, bottom: 0 }}
+            dragElastic={{ top: 0.04, bottom: 0.4 }}
+            onDragEnd={handleDragEnd}
+            initial={{ opacity: 0, y: 20, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 12, scale: 0.98 }}
-            transition={{ duration: 0.2, ease: EASE_OUT }}
+            exit={{ opacity: 0, y: 14, scale: 0.98 }}
+            transition={{ duration: 0.2, ease: APP_EASE_OUT }}
             className="relative z-10 w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl bg-white border border-[#141916]/[0.08] shadow-[0_16px_40px_rgba(20,25,22,0.16)] overflow-hidden"
           >
             {/* Mobile Drag Handle */}
-            <div className="sm:hidden pt-2.5 flex justify-center">
-              <span className="w-10 h-1 rounded-full bg-[#141916]/15" />
+            <div
+              onPointerDown={(e) => {
+                if (window.innerWidth < 640 && !isPending) {
+                  dragControls.start(e);
+                }
+              }}
+              className="sm:hidden pt-3 pb-1 flex justify-center touch-none cursor-grab active:cursor-grabbing"
+            >
+              <span className="w-10 h-1 rounded-full bg-[#141916]/20" />
             </div>
 
-            <div className="p-5 space-y-4">
+            <div className="p-5 pb-safe sm:pb-5 space-y-4">
               {/* Top Row: Icon + Heading + Close */}
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-start gap-3 min-w-0">
@@ -120,7 +156,7 @@ export function ConfirmDialog({
                   disabled={isPending}
                   onClick={onClose}
                   aria-label="Tutup konfirmasi"
-                  className="min-w-[36px] min-h-[36px] rounded-lg bg-[#F6F7F4] hover:bg-[#EFEFE9] disabled:opacity-50 text-[#5A655E] hover:text-[#141916] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                  className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] rounded-xl sm:rounded-lg bg-[#F6F7F4] hover:bg-[#EFEFE9] disabled:opacity-50 text-[#5A655E] hover:text-[#141916] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                 >
                   <X size={16} weight="regular" />
                 </button>
@@ -193,7 +229,7 @@ export function ConfirmDialog({
                 </button>
               </div>
             </div>
-          </motion.div>
+          </m.div>
         </div>
       )}
     </AnimatePresence>

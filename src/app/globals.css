@@ -17,12 +17,6 @@
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-@property --glow-angle {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
-}
-
 @layer base {
   html {
     background-color: var(--bg-canvas);
@@ -54,6 +48,19 @@
 
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+/* Safe-area bottom padding helper for iOS/Android gesture bars */
+.pb-safe {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+/* Pause infinite animations automatically when offscreen */
+.anim-paused,
+.anim-paused::before,
+.anim-paused::after,
+.anim-paused * {
+  animation-play-state: paused !important;
 }
 
 /* Signature editorial underline sweep */
@@ -91,40 +98,44 @@
   }
 }
 
-/* Subtle light-mode rotating conic hairline border */
-.glow-border-light {
+/* GPU-composited rotating conic hairline border (transform-only, zero repaint loop) */
+.glow-border-shell {
   position: relative;
+  overflow: hidden;
+  padding: 1px;
+  background: rgba(20, 25, 22, 0.08);
   isolation: isolate;
 }
 
-.glow-border-light::before {
+.glow-border-shell::before {
   content: "";
   position: absolute;
-  inset: 0;
-  z-index: 1;
-  border-radius: inherit;
-  padding: 1px;
+  left: 50%;
+  top: 50%;
+  width: 220%;
+  aspect-ratio: 1;
+  z-index: 0;
   pointer-events: none;
   background: conic-gradient(
-    from var(--glow-angle),
-    rgba(20, 25, 22, 0.08) 0deg,
-    rgba(20, 25, 22, 0.08) 245deg,
+    from 0deg,
+    transparent 0deg,
+    transparent 245deg,
     rgba(13, 110, 82, 0.62) 295deg,
-    rgba(20, 25, 22, 0.08) 345deg
+    transparent 345deg
   );
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  animation: glow-spin 9s linear infinite;
+  animation: glow-rotate 9s linear infinite;
 }
 
-@keyframes glow-spin {
-  to {
-    --glow-angle: 360deg;
+@keyframes glow-rotate {
+  0% {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  100% {
+    transform: translate(-50%, -50%) rotate(360deg);
   }
 }
 
-/* Infinite marquee strips */
+/* Infinite marquee strips (transform-only) */
 .marquee-track {
   display: flex;
   width: max-content;
@@ -152,10 +163,10 @@
 
 @keyframes editorial-float {
   0% {
-    transform: translateY(-7px) rotate(-0.45deg);
+    transform: translateY(-6px) rotate(-0.4deg);
   }
   100% {
-    transform: translateY(7px) rotate(0.45deg);
+    transform: translateY(6px) rotate(0.4deg);
   }
 }
 
@@ -164,12 +175,6 @@
   stroke-dasharray: 5 95;
   stroke-linecap: round;
   animation: editorial-net-flow 2.6s linear infinite;
-}
-
-.route-flow-slow {
-  stroke-dasharray: 4 96;
-  stroke-linecap: round;
-  animation: editorial-net-flow 3.4s linear infinite;
 }
 
 @keyframes editorial-net-flow {
@@ -215,33 +220,18 @@
   }
 }
 
-/* Vertical mosaic drift columns */
-.vdrift-col {
-  animation: editorial-vdrift var(--vdrift-duration, 68s) linear infinite;
-}
-
-.vdrift-col-reverse {
-  animation-direction: reverse;
-}
-
-@keyframes editorial-vdrift {
-  0% {
-    transform: translateY(0);
-  }
-  100% {
-    transform: translateY(-50%);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .glow-border-light::before,
+  html {
+    scroll-behavior: auto;
+  }
+
+  .glow-border-shell::before,
   .marquee-track,
   .media-float,
   .route-flow,
-  .route-flow-slow,
   .net-ring,
   .value-swap,
-  .vdrift-col {
+  .animate-pulse {
     animation: none !important;
   }
 }

@@ -13,9 +13,11 @@ import {
   UsersThree,
   WarningCircle,
 } from "@phosphor-icons/react";
+import { PageSectionReveal } from "@/components/ui/app-motion";
 import { BezelCard } from "@/components/ui/bezel-card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ModalSheet } from "@/components/ui/modal-sheet";
+import { useToast } from "@/components/ui/toast";
 import {
   acceptSpaceInviteAction,
   createFamilySpaceAction,
@@ -34,6 +36,7 @@ export function FamilyClient({
   invites: SpaceInvite[];
 }) {
   const router = useRouter();
+  const { showToast } = useToast();
   const [isPending, startTransition] = useTransition();
 
   const [createSpaceOpen, setCreateSpaceOpen] = useState(false);
@@ -50,6 +53,12 @@ export function FamilyClient({
   function handleCopyText(text: string, label: string) {
     navigator.clipboard.writeText(text);
     setCopiedCode(label);
+    showToast(
+      label.startsWith("link-")
+        ? "Link undangan berhasil disalin"
+        : "Kode undangan berhasil disalin",
+      "info"
+    );
     setTimeout(() => setCopiedCode(null), 2000);
   }
 
@@ -68,9 +77,9 @@ export function FamilyClient({
 
       setCreateSpaceOpen(false);
       setNewSpaceName("");
-      setSuccessMsg(
-        `Ruang keluarga berhasil dibuat. Kode undangan: ${res.data.inviteCode}`
-      );
+      const msg = `Ruang keluarga dibuat · Kode undangan: ${res.data.inviteCode}`;
+      setSuccessMsg(msg);
+      showToast(msg);
       router.refresh();
     });
   }
@@ -88,10 +97,13 @@ export function FamilyClient({
 
       if (!res.ok) {
         setErrorMsg(res.error);
+        showToast(res.error, "error");
         return;
       }
 
-      setSuccessMsg(`Kode undangan baru dibuat: ${res.data.code}`);
+      const msg = `Kode undangan baru dibuat: ${res.data.code}`;
+      setSuccessMsg(msg);
+      showToast(msg);
       router.refresh();
     });
   }
@@ -107,10 +119,11 @@ export function FamilyClient({
       if (!res.ok) {
         setErrorMsg(res.error);
         setRevokingInvite(null);
+        showToast(res.error, "error");
         return;
       }
       setRevokingInvite(null);
-      setSuccessMsg(`Kode undangan ${targetCode} berhasil dicabut.`);
+      showToast(`Kode undangan ${targetCode} berhasil dicabut.`, "info");
       router.refresh();
     });
   }
@@ -124,11 +137,12 @@ export function FamilyClient({
       const res = await acceptSpaceInviteAction(joinCode);
       if (!res.ok) {
         setErrorMsg(res.error);
+        showToast(res.error, "error");
         return;
       }
 
       setJoinCode("");
-      setSuccessMsg(`Berhasil menautkan akun ke ${res.data.spaceName}.`);
+      showToast(`Berhasil menautkan akun ke ${res.data.spaceName}.`);
       router.refresh();
     });
   }
@@ -139,8 +153,10 @@ export function FamilyClient({
       const res = await switchActiveSpaceAction(spaceId);
       if (!res.ok) {
         setErrorMsg(res.error);
+        showToast(res.error, "error");
         return;
       }
+      showToast("Berhasil berpindah ruang aktif", "info");
       router.refresh();
     });
   }
@@ -200,7 +216,7 @@ export function FamilyClient({
       )}
 
       {/* Linked Spaces Overview + Join via Invite Code */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <PageSectionReveal index={0} className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Col 7: Linked Spaces List */}
         <BezelCard className="lg:col-span-7" innerClassName="space-y-4">
           <div>
@@ -263,7 +279,7 @@ export function FamilyClient({
                       type="button"
                       disabled={isPending}
                       onClick={() => handleSwitchSpace(sp.id)}
-                      className="min-h-[38px] rounded-full bg-white hover:bg-[#EFEFE9] px-4 py-1.5 text-xs font-semibold text-[#141916] ring-1 ring-[#141916]/12 transition-colors cursor-pointer self-start sm:self-auto"
+                      className="min-h-[44px] sm:min-h-[38px] rounded-full bg-white hover:bg-[#EFEFE9] active:scale-[0.97] px-4 py-1.5 text-xs font-semibold text-[#141916] ring-1 ring-[#141916]/12 transition-[background-color,transform] cursor-pointer self-start sm:self-auto"
                     >
                       Buka Ruang Ini
                     </button>
@@ -326,10 +342,10 @@ export function FamilyClient({
             atas.
           </div>
         </BezelCard>
-      </div>
+      </PageSectionReveal>
 
       {/* Active Space Members & Invite Link Manager */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <PageSectionReveal index={1} className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Col 5: Members of Active Space */}
         <BezelCard className="lg:col-span-5" innerClassName="space-y-4">
           <div>
@@ -462,7 +478,7 @@ export function FamilyClient({
                           onClick={() =>
                             handleCopyText(inv.code, `code-${inv.id}`)
                           }
-                          className="min-h-[36px] rounded-xl bg-white hover:bg-[#EFEFE9] px-3 py-1.5 text-xs font-semibold text-[#141916] ring-1 ring-[#141916]/12 flex items-center gap-1.5 cursor-pointer"
+                          className="min-h-[44px] sm:min-h-[38px] rounded-xl bg-white hover:bg-[#EFEFE9] active:scale-[0.97] px-3 py-1.5 text-xs font-semibold text-[#141916] ring-1 ring-[#141916]/12 flex items-center gap-1.5 transition-[background-color,transform] cursor-pointer"
                         >
                           {copiedCode === `code-${inv.id}` ? (
                             <>
@@ -486,7 +502,7 @@ export function FamilyClient({
                           onClick={() =>
                             handleCopyText(fullUrl, `link-${inv.id}`)
                           }
-                          className="min-h-[36px] rounded-xl bg-white hover:bg-[#EFEFE9] px-3 py-1.5 text-xs font-semibold text-[#0D6E52] ring-1 ring-[#0D6E52]/25 flex items-center gap-1.5 cursor-pointer"
+                          className="min-h-[44px] sm:min-h-[38px] rounded-xl bg-white hover:bg-[#EFEFE9] active:scale-[0.97] px-3 py-1.5 text-xs font-semibold text-[#0D6E52] ring-1 ring-[#0D6E52]/25 flex items-center gap-1.5 transition-[background-color,transform] cursor-pointer"
                         >
                           {copiedCode === `link-${inv.id}` ? (
                             <>
@@ -505,7 +521,7 @@ export function FamilyClient({
                           type="button"
                           disabled={isPending}
                           onClick={() => setRevokingInvite(inv)}
-                          className="min-h-[36px] rounded-xl bg-white hover:bg-[#C83E37]/10 px-3 py-1.5 text-xs font-medium text-[#C83E37] ring-1 ring-[#C83E37]/20 flex items-center gap-1 cursor-pointer ml-auto"
+                          className="min-h-[44px] sm:min-h-[38px] rounded-xl bg-white hover:bg-[#C83E37]/10 active:scale-[0.97] px-3 py-1.5 text-xs font-medium text-[#C83E37] ring-1 ring-[#C83E37]/20 flex items-center gap-1 transition-[background-color,transform] cursor-pointer ml-auto"
                         >
                           <Prohibit size={14} />
                           <span>Cabut</span>
@@ -518,7 +534,7 @@ export function FamilyClient({
             </div>
           )}
         </BezelCard>
-      </div>
+      </PageSectionReveal>
 
       {/* Create Family Space Modal */}
       <ModalSheet
