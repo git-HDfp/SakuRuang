@@ -53,6 +53,14 @@ const CategoryDonutChart = dynamic(
     loading: () => <SkeletonBlock className="h-[240px] w-full" />,
   }
 );
+
+const ReceiptPreviewModal = dynamic(
+  () =>
+    import("@/components/transactions/receipt-preview-modal").then(
+      (mod) => mod.ReceiptPreviewModal
+    ),
+  { ssr: false }
+);
 import {
   formatDateID,
   formatIDR,
@@ -100,6 +108,8 @@ export function DashboardClient({
     useState<TransactionType>("expense");
   const [focusedWalletId, setFocusedWalletId] = useState<string | null>(null);
   const [focusedBudgetId, setFocusedBudgetId] = useState<string | null>(null);
+  const [previewReceiptTx, setPreviewReceiptTx] =
+    useState<TransactionWithRelations | null>(null);
 
   const totalBalance = session.wallets.reduce((acc, w) => acc + w.balance, 0);
   const totalBudgetLimit = budgets.reduce((acc, b) => acc + b.amount_limit, 0);
@@ -486,21 +496,34 @@ export function DashboardClient({
                     </div>
                   </div>
 
-                  <span
-                    className={`font-mono text-xs font-medium tabular-nums shrink-0 ${
-                      tx.type === "income"
-                        ? "text-[#0D6E52]"
+                  <div className="flex items-center gap-2 shrink-0">
+                    {tx.receipt_path && (
+                      <button
+                        type="button"
+                        onClick={() => setPreviewReceiptTx(tx)}
+                        title={tx.receipt_note || "Lihat foto nota"}
+                        className="inline-flex items-center gap-1 rounded-md bg-[#E6F4EF] hover:bg-[#D5ECE4] text-[#0D6E52] px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer"
+                      >
+                        <Receipt size={12} weight="regular" />
+                        <span>Nota</span>
+                      </button>
+                    )}
+                    <span
+                      className={`font-mono text-xs font-medium tabular-nums shrink-0 ${
+                        tx.type === "income"
+                          ? "text-[#0D6E52]"
+                          : tx.type === "expense"
+                          ? "text-[#C83E37]"
+                          : "text-[#5A655E]"
+                      }`}
+                    >
+                      {tx.type === "income"
+                        ? `+${formatIDR(tx.amount)}`
                         : tx.type === "expense"
-                        ? "text-[#C83E37]"
-                        : "text-[#5A655E]"
-                    }`}
-                  >
-                    {tx.type === "income"
-                      ? `+${formatIDR(tx.amount)}`
-                      : tx.type === "expense"
-                      ? `-${formatIDR(tx.amount)}`
-                      : formatIDR(tx.amount)}
-                  </span>
+                        ? `-${formatIDR(tx.amount)}`
+                        : formatIDR(tx.amount)}
+                    </span>
+                  </div>
                 </div>
               ))}
             </div>
@@ -672,6 +695,12 @@ export function DashboardClient({
           />
         )}
       </ModalSheet>
+      {previewReceiptTx && (
+        <ReceiptPreviewModal
+          transaction={previewReceiptTx}
+          onClose={() => setPreviewReceiptTx(null)}
+        />
+      )}
     </div>
   );
 }

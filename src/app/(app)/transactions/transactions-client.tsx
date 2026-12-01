@@ -8,6 +8,7 @@ import {
   DownloadSimple,
   Funnel,
   MagnifyingGlass,
+  Receipt,
   Trash,
 } from "@phosphor-icons/react";
 import { BezelCard } from "@/components/ui/bezel-card";
@@ -19,6 +20,14 @@ import {
 } from "@/components/ui/empty-state";
 import { ModalSheet } from "@/components/ui/modal-sheet";
 import { deleteTransactionAction } from "@/actions/transactions";
+
+const ReceiptPreviewModal = dynamic(
+  () =>
+    import("@/components/transactions/receipt-preview-modal").then(
+      (mod) => mod.ReceiptPreviewModal
+    ),
+  { ssr: false }
+);
 
 const TransactionForm = dynamic(
   () =>
@@ -59,6 +68,8 @@ export function TransactionsClient({
   const [isPending, startTransition] = useTransition();
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [previewReceiptTx, setPreviewReceiptTx] =
+    useState<TransactionWithRelations | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Filters
@@ -416,7 +427,27 @@ export function TransactionsClient({
                             </span>
                             <span>·</span>
                             <span>Dicatat oleh {tx.creator_name}</span>
+                            {tx.receipt_path && (
+                              <>
+                                <span>·</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewReceiptTx(tx)}
+                                  className="inline-flex items-center gap-1 rounded-md bg-[#E6F4EF] hover:bg-[#D5ECE4] text-[#0D6E52] px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer"
+                                >
+                                  <Receipt size={12} weight="regular" />
+                                  <span>
+                                    {tx.receipt_note ? "Nota · lihat" : "Lihat nota"}
+                                  </span>
+                                </button>
+                              </>
+                            )}
                           </div>
+                          {tx.receipt_note && (
+                            <p className="text-[11px] text-[#768079] truncate mt-0.5">
+                              Bukti: {tx.receipt_note}
+                            </p>
+                          )}
                         </div>
                       </div>
 
@@ -484,6 +515,12 @@ export function TransactionsClient({
           transactions={initialTransactions}
           wallets={session.wallets}
           defaultMonth={monthFilter !== "all" ? monthFilter : currentMonth}
+        />
+      )}
+      {previewReceiptTx && (
+        <ReceiptPreviewModal
+          transaction={previewReceiptTx}
+          onClose={() => setPreviewReceiptTx(null)}
         />
       )}
     </div>

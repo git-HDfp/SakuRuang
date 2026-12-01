@@ -136,6 +136,18 @@ export const createTransactionSchema = z
       .max(1_000_000_000_000, "Nominal melebihi batas"),
     occurredAt: dateStringSchema,
     note: z.string().trim().max(240, "Catatan maksimal 240 karakter").optional(),
+    receiptPath: z
+      .string()
+      .trim()
+      .max(300, "Path bukti tidak valid")
+      .nullable()
+      .optional(),
+    receiptNote: z
+      .string()
+      .trim()
+      .max(200, "Keterangan bukti maksimal 200 karakter")
+      .nullable()
+      .optional(),
   })
   .superRefine((val, ctx) => {
     if (val.type === "transfer") {

@@ -251,42 +251,103 @@ async function fetchSpaceTransactions(
   filters?: TransactionFilters
 ): Promise<TransactionWithRelations[]> {
   const supabase = await getSupabase();
-  let query = supabase
-    .from("transactions")
-    .select(
-      "id, space_id, wallet_id, destination_wallet_id, category_id, type, amount, note, occurred_at, created_by, created_at"
-    )
-    .eq("space_id", spaceId)
-    .order("occurred_at", { ascending: false })
-    .order("created_at", { ascending: false });
 
-  if (filters?.walletId && filters.walletId !== "all") {
-    query = query.or(
-      `wallet_id.eq.${filters.walletId},destination_wallet_id.eq.${filters.walletId}`
-    );
-  }
-  if (filters?.categoryId && filters.categoryId !== "all") {
-    query = query.eq("category_id", filters.categoryId);
-  }
-  if (filters?.type && filters.type !== "all") {
-    query = query.eq("type", filters.type);
-  }
-  if (filters?.month && filters.month !== "all") {
-    query = query
-      .gte("occurred_at", `${filters.month}-01`)
-      .lte("occurred_at", getMonthEndDate(filters.month));
-  }
-  if (filters?.limit) {
-    query = query.limit(filters.limit);
-  }
+  const buildBaseQuery = () => {
+    let query = supabase
+      .from("transactions")
+      .select(
+        "id, space_id, wallet_id, destination_wallet_id, category_id, type, amount, note, occurred_at, receipt_path, receipt_note, created_by, created_at"
+      )
+      .eq("space_id", spaceId)
+      .order("occurred_at", { ascending: false })
+      .order("created_at", { ascending: false });
+
+    if (filters?.walletId && filters.walletId !== "all") {
+      query = query.or(
+        `wallet_id.eq.${filters.walletId},destination_wallet_id.eq.${filters.walletId}`
+      );
+    }
+    if (filters?.categoryId && filters.categoryId !== "all") {
+      query = query.eq("category_id", filters.categoryId);
+    }
+    if (filters?.type && filters.type !== "all") {
+      query = query.eq("type", filters.type);
+    }
+    if (filters?.month && filters.month !== "all") {
+      query = query
+        .gte("occurred_at", `${filters.month}-01`)
+        .lte("occurred_at", getMonthEndDate(filters.month));
+    }
+    if (filters?.limit) {
+      query = query.limit(filters.limit);
+    }
+    return query;
+  };
+
+  const buildFallbackQuery = () => {
+    let query = supabase
+      .from("transactions")
+      .select(
+        "id, space_id, wallet_id, destination_wallet_id, category_id, type, amount, note, occurred_at, created_by, created_at"
+      )
+      .eq("space_id", spaceId)
+      .order("occurred_at", { ascending: false })
+      .order("created_at", { ascending: false });
+
+    if (filters?.walletId && filters.walletId !== "all") {
+      query = query.or(
+        `wallet_id.eq.${filters.walletId},destination_wallet_id.eq.${filters.walletId}`
+      );
+    }
+    if (filters?.categoryId && filters.categoryId !== "all") {
+      query = query.eq("category_id", filters.categoryId);
+    }
+    if (filters?.type && filters.type !== "all") {
+      query = query.eq("type", filters.type);
+    }
+    if (filters?.month && filters.month !== "all") {
+      query = query
+        .gte("occurred_at", `${filters.month}-01`)
+        .lte("occurred_at", getMonthEndDate(filters.month));
+    }
+    if (filters?.limit) {
+      query = query.limit(filters.limit);
+    }
+    return query;
+  };
 
   // Reuse per-request cached space wallets, categories, and member profiles!
-  const [{ data: txs }, wallets, categories, members] = await Promise.all([
-    query,
+  const [txRes, wallets, categories, members] = await Promise.all([
+    buildBaseQuery(),
     getSpaceWalletsAll(spaceId),
     getSpaceCategoriesAll(spaceId),
     getSpaceMembersCached(spaceId),
   ]);
+
+  interface RawTxRow {
+    id: string;
+    space_id: string;
+    wallet_id: string;
+    destination_wallet_id: string | null;
+    category_id: string | null;
+    type: "income" | "expense" | "transfer";
+    amount: number | string;
+    note: string | null;
+    occurred_at: string;
+    receipt_path?: string | null;
+    receipt_note?: string | null;
+    created_by: string;
+    created_at: string;
+  }
+
+  let txs: RawTxRow[] = [];
+  if (txRes.error) {
+    // Fallback aman jika migrasi 0002_transaction_receipts.sql belum dijalankan di Supabase
+    const fallbackRes = await buildFallbackQuery();
+    txs = (fallbackRes.data ?? []) as RawTxRow[];
+  } else {
+    txs = (txRes.data ?? []) as RawTxRow[];
+  }
 
   const walletMap = new Map(wallets.map((w) => [w.id, w]));
   const catMap = new Map(categories.map((c) => [c.id, c]));
@@ -296,7 +357,7 @@ async function fetchSpaceTransactions(
       .map((m) => [m.user_id, m.profile as Profile])
   );
 
-  let enriched: TransactionWithRelations[] = (txs ?? []).map((tx) => {
+  let enriched: TransactionWithRelations[] = txs.map((tx) => {
     const w = walletMap.get(tx.wallet_id);
     const dw = tx.destination_wallet_id
       ? walletMap.get(tx.destination_wallet_id)
@@ -306,6 +367,8 @@ async function fetchSpaceTransactions(
     return {
       ...tx,
       amount: Number(tx.amount),
+      receipt_path: tx.receipt_path ?? null,
+      receipt_note: tx.receipt_note ?? null,
       wallet_name: w?.name ?? "Kantong",
       wallet_color: w?.color ?? "#0D6E52",
       destination_wallet_name: dw?.name ?? null,

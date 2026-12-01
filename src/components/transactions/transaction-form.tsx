@@ -1,19 +1,22 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowDownLeft,
   ArrowUpRight,
   ArrowsLeftRight,
+  Camera,
   Check,
   Plus,
+  Trash,
   WarningCircle,
 } from "@phosphor-icons/react";
 import { AmountCalculator } from "@/components/calculator/amount-calculator";
 import { CategoryIcon, AVAILABLE_ICONS } from "@/components/ui/category-icon";
 import { createTransactionAction } from "@/actions/transactions";
 import { createCategoryAction } from "@/actions/categories";
+import { uploadReceiptToSupabase } from "@/lib/supabase/receipts";
 import { formatIDR, getTodayISO } from "@/lib/format";
 import type { Category, TransactionType, Wallet } from "@/lib/types/database";
 
@@ -43,6 +46,7 @@ export function TransactionForm({
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [type, setType] = useState<TransactionType>(defaultType);
   const [amount, setAmount] = useState<number>(0);
@@ -62,11 +66,57 @@ export function TransactionForm({
   const [note, setNote] = useState<string>("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  // Optional receipt photo & note
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [receiptPreviewUrl, setReceiptPreviewUrl] = useState<string | null>(
+    null
+  );
+  const [receiptNote, setReceiptNote] = useState<string>("");
+  const [uploadingReceipt, setUploadingReceipt] = useState(false);
+
   // Inline custom category creator
   const [showNewCat, setShowNewCat] = useState(false);
   const [newCatName, setNewCatName] = useState("");
   const [newCatIcon, setNewCatIcon] = useState("Tag");
   const [newCatColor, setNewCatColor] = useState("#0D6E52");
+
+  useEffect(() => {
+    return () => {
+      if (receiptPreviewUrl) {
+        URL.revokeObjectURL(receiptPreviewUrl);
+      }
+    };
+  }, [receiptPreviewUrl]);
+
+  function handleSelectReceiptFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setErrorMsg(null);
+
+    if (!file.type.startsWith("image/")) {
+      setErrorMsg("Pilih file gambar (JPG, PNG, atau WebP) untuk bukti nota.");
+      return;
+    }
+
+    if (receiptPreviewUrl) {
+      URL.revokeObjectURL(receiptPreviewUrl);
+    }
+
+    setReceiptFile(file);
+    setReceiptPreviewUrl(URL.createObjectURL(file));
+  }
+
+  function handleRemoveReceipt() {
+    if (receiptPreviewUrl) {
+      URL.revokeObjectURL(receiptPreviewUrl);
+    }
+    setReceiptFile(null);
+    setReceiptPreviewUrl(null);
+    setReceiptNote("");
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  }
 
   function handleTypeSwitch(nextType: TransactionType) {
     setType(nextType);
@@ -112,6 +162,24 @@ export function TransactionForm({
         : categoryId || filteredCategories[0]?.id || null;
 
     startTransition(async () => {
+      let uploadedPath: string | null = null;
+
+      if (receiptFile) {
+        setUploadingReceipt(true);
+        const uploadRes = await uploadReceiptToSupabase({
+          spaceId,
+          occurredAt,
+          file: receiptFile,
+        });
+        setUploadingReceipt(false);
+
+        if (!uploadRes.ok) {
+          setErrorMsg(uploadRes.error);
+          return;
+        }
+        uploadedPath = uploadRes.path;
+      }
+
       const res = await createTransactionAction({
         spaceId,
         type,
@@ -121,6 +189,8 @@ export function TransactionForm({
         amount,
         occurredAt,
         note,
+        receiptPath: uploadedPath,
+        receiptNote: receiptNote.trim() || null,
       });
 
       if (!res.ok) {
@@ -133,22 +203,24 @@ export function TransactionForm({
     });
   }
 
+  const isBusy = isPending || uploadingReceipt;
+
   return (
     <form onSubmit={handleSubmit} className="space-y-4" noValidate>
       {/* Type Selector Tabs */}
-      <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-[#EFEFE9] p-1">
+      <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[#EFEFE9] p-1">
         <button
           type="button"
           onClick={() => handleTypeSwitch("expense")}
-          className={`min-h-[40px] rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer ${
+          className={`min-h-[40px] rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-[background-color,color] duration-150 cursor-pointer ${
             type === "expense"
-              ? "bg-white text-[#141916] shadow-xs"
+              ? "bg-white text-[#141916] shadow-[0_1px_2px_rgba(20,25,22,0.05)]"
               : "text-[#5A655E] hover:text-[#141916]"
           }`}
         >
           <ArrowUpRight
             size={15}
-            weight="bold"
+            weight="regular"
             className={type === "expense" ? "text-[#C83E37]" : ""}
           />
           <span>Pengeluaran</span>
@@ -157,15 +229,15 @@ export function TransactionForm({
         <button
           type="button"
           onClick={() => handleTypeSwitch("income")}
-          className={`min-h-[40px] rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer ${
+          className={`min-h-[40px] rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-[background-color,color] duration-150 cursor-pointer ${
             type === "income"
-              ? "bg-white text-[#141916] shadow-xs"
+              ? "bg-white text-[#141916] shadow-[0_1px_2px_rgba(20,25,22,0.05)]"
               : "text-[#5A655E] hover:text-[#141916]"
           }`}
         >
           <ArrowDownLeft
             size={15}
-            weight="bold"
+            weight="regular"
             className={type === "income" ? "text-[#0D6E52]" : ""}
           />
           <span>Pemasukan</span>
@@ -174,15 +246,15 @@ export function TransactionForm({
         <button
           type="button"
           onClick={() => handleTypeSwitch("transfer")}
-          className={`min-h-[40px] rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer ${
+          className={`min-h-[40px] rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-[background-color,color] duration-150 cursor-pointer ${
             type === "transfer"
-              ? "bg-white text-[#141916] shadow-xs"
+              ? "bg-white text-[#141916] shadow-[0_1px_2px_rgba(20,25,22,0.05)]"
               : "text-[#5A655E] hover:text-[#141916]"
           }`}
         >
           <ArrowsLeftRight
             size={15}
-            weight="bold"
+            weight="regular"
             className={type === "transfer" ? "text-[#2B5B84]" : ""}
           />
           <span>Transfer</span>
@@ -192,9 +264,9 @@ export function TransactionForm({
       {errorMsg && (
         <div
           role="alert"
-          className="rounded-xl bg-[#C83E37]/10 border border-[#C83E37]/25 px-3.5 py-2.5 text-xs text-[#C83E37] flex items-center gap-2"
+          className="rounded-xl bg-[#C83E37]/[0.08] border border-[#C83E37]/20 px-3.5 py-2.5 text-xs text-[#B3322B] flex items-center gap-2"
         >
-          <WarningCircle size={16} weight="fill" className="shrink-0" />
+          <WarningCircle size={16} weight="regular" className="shrink-0" />
           <span>{errorMsg}</span>
         </div>
       )}
@@ -205,10 +277,10 @@ export function TransactionForm({
         onChange={setAmount}
         label={
           type === "expense"
-            ? "Nominal Pengeluaran (Kalkulator Aktif)"
+            ? "Nominal pengeluaran"
             : type === "income"
-            ? "Nominal Pemasukan (Kalkulator Aktif)"
-            : "Nominal Transfer Antar Kantong"
+            ? "Nominal pemasukan"
+            : "Nominal transfer antar kantong"
         }
       />
 
@@ -223,13 +295,13 @@ export function TransactionForm({
             htmlFor="tx-wallet"
             className="text-xs font-medium text-[#141916]"
           >
-            {type === "transfer" ? "Dari Kantong Asal" : "Pilih Kantong / Dompet"}
+            {type === "transfer" ? "Dari kantong asal" : "Pilih kantong / dompet"}
           </label>
           <select
             id="tx-wallet"
             value={walletId}
             onChange={(e) => setWalletId(e.target.value)}
-            className="min-h-[44px] w-full rounded-xl bg-[#F6F7F4] px-3.5 py-2 text-sm text-[#141916] ring-1 ring-[#141916]/[0.12] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D6E52]"
+            className="min-h-[44px] w-full rounded-lg bg-[#F6F7F4] px-3.5 py-2 text-sm text-[#141916] border border-[#141916]/[0.1] focus:bg-white focus:outline-none focus:border-[#0D6E52] focus:ring-2 focus:ring-[#0D6E52]/20"
           >
             {wallets.map((w) => (
               <option key={w.id} value={w.id}>
@@ -245,13 +317,13 @@ export function TransactionForm({
               htmlFor="tx-dest-wallet"
               className="text-xs font-medium text-[#141916]"
             >
-              Ke Kantong Tujuan
+              Ke kantong tujuan
             </label>
             <select
               id="tx-dest-wallet"
               value={destinationWalletId}
               onChange={(e) => setDestinationWalletId(e.target.value)}
-              className="min-h-[44px] w-full rounded-xl bg-[#F6F7F4] px-3.5 py-2 text-sm text-[#141916] ring-1 ring-[#141916]/[0.12] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D6E52]"
+              className="min-h-[44px] w-full rounded-lg bg-[#F6F7F4] px-3.5 py-2 text-sm text-[#141916] border border-[#141916]/[0.1] focus:bg-white focus:outline-none focus:border-[#0D6E52] focus:ring-2 focus:ring-[#0D6E52]/20"
             >
               {wallets.map((w) => (
                 <option key={w.id} value={w.id}>
@@ -268,32 +340,32 @@ export function TransactionForm({
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-[#141916]">
-              Pilih Kategori
+              Pilih kategori
             </span>
             <button
               type="button"
               onClick={() => setShowNewCat((prev) => !prev)}
               className="inline-flex items-center gap-1 text-xs font-medium text-[#0D6E52] hover:text-[#095740] cursor-pointer"
             >
-              <Plus size={13} weight="bold" />
-              <span>{showNewCat ? "Batal" : "Kategori Baru"}</span>
+              <Plus size={13} weight="regular" />
+              <span>{showNewCat ? "Batal" : "Kategori baru"}</span>
             </button>
           </div>
 
           {showNewCat && (
-            <div className="rounded-xl bg-[#F6F7F4] p-3 ring-1 ring-[#141916]/10 space-y-2.5">
+            <div className="rounded-xl bg-[#F6F7F4] p-3 border border-[#141916]/[0.08] space-y-2.5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input
                   type="text"
                   value={newCatName}
                   onChange={(e) => setNewCatName(e.target.value)}
-                  placeholder="Nama kategori baru..."
-                  className="min-h-[40px] rounded-lg bg-white px-3 py-1.5 text-xs text-[#141916] ring-1 ring-[#141916]/12 focus:outline-none focus:ring-2 focus:ring-[#0D6E52]"
+                  placeholder="Nama kategori baru"
+                  className="min-h-[40px] rounded-lg bg-white px-3 py-1.5 text-xs text-[#141916] border border-[#141916]/[0.1] focus:outline-none focus:border-[#0D6E52]"
                 />
                 <select
                   value={newCatIcon}
                   onChange={(e) => setNewCatIcon(e.target.value)}
-                  className="min-h-[40px] rounded-lg bg-white px-2.5 py-1.5 text-xs text-[#141916] ring-1 ring-[#141916]/12"
+                  className="min-h-[40px] rounded-lg bg-white px-2.5 py-1.5 text-xs text-[#141916] border border-[#141916]/[0.1]"
                 >
                   {AVAILABLE_ICONS.map((ic) => (
                     <option key={ic} value={ic}>
@@ -321,7 +393,7 @@ export function TransactionForm({
                 </div>
                 <button
                   type="button"
-                  disabled={isPending || !newCatName.trim()}
+                  disabled={isBusy || !newCatName.trim()}
                   onClick={handleCreateCustomCategory}
                   className="rounded-lg bg-[#0D6E52] text-white px-3 py-1.5 text-xs font-medium disabled:opacity-50 cursor-pointer"
                 >
@@ -340,17 +412,20 @@ export function TransactionForm({
                   key={cat.id}
                   type="button"
                   onClick={() => setCategoryId(cat.id)}
-                  className={`min-h-[42px] rounded-xl px-2.5 py-2 text-left flex items-center gap-2 transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer ${
+                  className={`min-h-[40px] rounded-lg px-2.5 py-2 text-left flex items-center gap-2 transition-colors duration-150 cursor-pointer ${
                     selected
-                      ? "bg-[#E6F4EF] text-[#0D6E52] ring-2 ring-[#0D6E52]"
-                      : "bg-[#F6F7F4] hover:bg-[#EFEFE9] text-[#141916] ring-1 ring-[#141916]/[0.06]"
+                      ? "bg-[#E6F4EF] text-[#0D6E52] border border-[#0D6E52]/30"
+                      : "bg-[#F6F7F4] hover:bg-[#EFEFE9] text-[#141916] border border-transparent"
                   }`}
                 >
                   <span
-                    style={{ backgroundColor: `${cat.color}18`, color: cat.color }}
-                    className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
+                    style={{
+                      backgroundColor: `${cat.color}18`,
+                      color: cat.color,
+                    }}
+                    className="w-6 h-6 rounded-md flex items-center justify-center shrink-0"
                   >
-                    <CategoryIcon name={cat.icon} size={15} weight="duotone" />
+                    <CategoryIcon name={cat.icon} size={14} weight="regular" />
                   </span>
                   <span className="text-xs font-medium truncate">
                     {cat.name}
@@ -376,7 +451,7 @@ export function TransactionForm({
             type="date"
             value={occurredAt}
             onChange={(e) => setOccurredAt(e.target.value)}
-            className="min-h-[44px] w-full rounded-xl bg-[#F6F7F4] px-3 py-2 text-xs font-mono text-[#141916] ring-1 ring-[#141916]/[0.12] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D6E52] tabular-nums"
+            className="min-h-[44px] w-full rounded-lg bg-[#F6F7F4] px-3 py-2 text-xs font-mono text-[#141916] border border-[#141916]/[0.1] focus:bg-white focus:outline-none focus:border-[#0D6E52] tabular-nums"
           />
         </div>
 
@@ -385,34 +460,128 @@ export function TransactionForm({
             htmlFor="tx-note"
             className="text-xs font-medium text-[#141916]"
           >
-            Catatan (Opsional)
+            Catatan (opsional)
           </label>
           <input
             id="tx-note"
             type="text"
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="Contoh: Belanja sayur & buah mingguan"
-            className="min-h-[44px] w-full rounded-xl bg-[#F6F7F4] px-3.5 py-2 text-sm text-[#141916] placeholder:text-[#5A655E]/60 ring-1 ring-[#141916]/[0.12] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D6E52]"
+            placeholder="Contoh: Belanja sayur mingguan"
+            className="min-h-[44px] w-full rounded-lg bg-[#F6F7F4] px-3.5 py-2 text-sm text-[#141916] placeholder:text-[#768079] border border-[#141916]/[0.1] focus:bg-white focus:outline-none focus:border-[#0D6E52]"
           />
         </div>
       </div>
 
+      {/* Optional Receipt Photo & Proof Note */}
+      <div className="rounded-xl bg-[#F6F7F4] p-3.5 border border-[#141916]/[0.08] space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <span className="text-xs font-medium text-[#141916] block">
+              Bukti / foto nota (opsional)
+            </span>
+            <span className="text-[11px] text-[#768079]">
+              Tersimpan aman di ruang ini dan ikut tercetak pada rekap bulanan
+            </span>
+          </div>
+
+          <input
+            ref={fileInputRef}
+            id="tx-receipt-file"
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            onChange={handleSelectReceiptFile}
+            className="sr-only"
+          />
+
+          {!receiptFile && (
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="min-h-[36px] shrink-0 rounded-lg bg-white hover:bg-[#EFEFE9] text-[#141916] border border-[#141916]/[0.1] px-3 py-1.5 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Camera size={15} weight="regular" className="text-[#0D6E52]" />
+              <span>Pilih foto</span>
+            </button>
+          )}
+        </div>
+
+        {receiptFile && receiptPreviewUrl && (
+          <div className="space-y-2.5">
+            <div className="rounded-lg bg-white p-2.5 border border-[#141916]/[0.08] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={receiptPreviewUrl}
+                  alt="Pratinjau foto nota"
+                  className="w-12 h-12 rounded-md object-cover border border-[#141916]/[0.08] shrink-0"
+                />
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-[#141916] truncate">
+                    {receiptFile.name}
+                  </p>
+                  <p className="text-[11px] font-mono text-[#768079] tabular-nums">
+                    {(receiptFile.size / 1024).toFixed(0)} KB · Siap diunggah
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="min-h-[32px] rounded-md bg-[#F6F7F4] hover:bg-[#EFEFE9] px-2.5 py-1 text-[11px] font-medium text-[#5A655E] hover:text-[#141916] transition-colors cursor-pointer"
+                >
+                  Ganti
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRemoveReceipt}
+                  aria-label="Hapus foto nota"
+                  className="min-w-[32px] min-h-[32px] rounded-md bg-[#F6F7F4] hover:bg-[#C83E37]/[0.1] text-[#5A655E] hover:text-[#C83E37] flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <Trash size={14} weight="regular" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <label
+                htmlFor="tx-receipt-note"
+                className="text-xs font-medium text-[#141916]"
+              >
+                Keterangan bukti / nota (opsional)
+              </label>
+              <input
+                id="tx-receipt-note"
+                type="text"
+                value={receiptNote}
+                onChange={(e) => setReceiptNote(e.target.value)}
+                placeholder="Contoh: Struk Indomaret kasir 2, garansi 1 tahun"
+                className="min-h-[40px] w-full rounded-lg bg-white px-3 py-2 text-xs text-[#141916] placeholder:text-[#768079] border border-[#141916]/[0.1] focus:outline-none focus:border-[#0D6E52]"
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
       <button
         type="submit"
-        disabled={isPending || amount <= 0 || wallets.length === 0}
-        className="min-h-[44px] w-full rounded-lg bg-[#0D6E52] hover:bg-[#095740] active:scale-[0.98] disabled:opacity-50 text-white px-5 py-2.5 text-sm font-medium flex items-center justify-center gap-2 transition-[background-color,border-color,color,transform,opacity] duration-150 cursor-pointer"
+        disabled={isBusy || amount <= 0 || wallets.length === 0}
+        className="min-h-[44px] w-full rounded-lg bg-[#0D6E52] hover:bg-[#095740] active:scale-[0.98] disabled:opacity-50 text-white px-5 py-2.5 text-sm font-medium flex items-center justify-center gap-2 transition-[background-color,transform,opacity] duration-150 cursor-pointer"
       >
-        <Check size={17} weight="bold" />
+        <Check size={16} weight="regular" />
         <span>
-          {isPending
+          {uploadingReceipt
+            ? "Mengunggah foto nota..."
+            : isPending
             ? "Menyimpan..."
             : `Simpan ${
                 type === "expense"
-                  ? "Pengeluaran"
+                  ? "pengeluaran"
                   : type === "income"
-                  ? "Pemasukan"
-                  : "Transfer"
+                  ? "pemasukan"
+                  : "transfer"
               } ${amount > 0 ? formatIDR(amount) : ""}`}
         </span>
       </button>

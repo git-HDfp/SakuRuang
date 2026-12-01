@@ -9,6 +9,7 @@ import type {
   ReportDailyTrendItem,
   ReportFilterInput,
   ReportMutationRow,
+  ReportReceiptAttachment,
   ReportWalletSummaryItem,
   TransactionWithRelations,
   Wallet,
@@ -149,6 +150,7 @@ export function buildFinancialReportPayload(params: {
 
   let runningNet = 0;
   const mutationRows: ReportMutationRow[] = [];
+  const receiptAttachments: ReportReceiptAttachment[] = [];
 
   for (let i = 0; i < chronological.length; i++) {
     const tx = chronological[i];
@@ -221,24 +223,62 @@ export function buildFinancialReportPayload(params: {
       i + 1
     ).padStart(3, "0")}`;
 
+    const description =
+      tx.note || tx.category_name || "Mutasi Antar Kantong";
+    const categoryName =
+      tx.type === "transfer"
+        ? "Transfer Antar Kantong"
+        : tx.category_name ?? "Umum";
+    const walletInfo = tx.destination_wallet_name
+      ? `${tx.wallet_name} -> ${tx.destination_wallet_name}`
+      : tx.wallet_name;
+
+    let receiptCode: string | null = null;
+    if (tx.receipt_path) {
+      const nextNum = receiptAttachments.length + 1;
+      const paddedNum = String(nextNum).padStart(2, "0");
+      receiptCode = `NOTA-${paddedNum}`;
+      const extMatch = tx.receipt_path.match(/\.([a-zA-Z0-9]+)$/);
+      const ext = extMatch ? extMatch[1].toLowerCase() : "jpg";
+      const slugTitle = description
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 32) || "transaksi";
+
+      receiptAttachments.push({
+        receiptCode,
+        txId: tx.id,
+        txCode: shortCode,
+        date: dateKey,
+        description,
+        categoryName,
+        walletName: walletInfo,
+        recordedBy: tx.creator_name,
+        type: tx.type,
+        amount: tx.amount,
+        receiptNote: tx.receipt_note ?? null,
+        receiptPath: tx.receipt_path,
+        archiveFilename: `${paddedNum}-${dateKey}-${slugTitle}.${ext}`,
+      });
+    }
+
     mutationRows.push({
       rowNumber: i + 1,
       date: dateKey,
       txCode: shortCode,
-      description: tx.note || tx.category_name || "Mutasi Antar Kantong",
-      categoryName:
-        tx.type === "transfer"
-          ? "Transfer Antar Kantong"
-          : tx.category_name ?? "Umum",
-      walletInfo: tx.destination_wallet_name
-        ? `${tx.wallet_name} -> ${tx.destination_wallet_name}`
-        : tx.wallet_name,
+      description,
+      categoryName,
+      walletInfo,
       recordedBy: tx.creator_name,
       type: tx.type,
       creditIncome,
       debitExpense,
       transferAmount,
       runningNet,
+      receiptCode,
+      receiptNote: tx.receipt_note ?? null,
+      receiptPath: tx.receipt_path ?? null,
     });
   }
 
@@ -397,6 +437,7 @@ export function buildFinancialReportPayload(params: {
     categoryBreakdown,
     walletBreakdown,
     mutationRows,
+    receiptAttachments,
     transactions: filteredDesc,
   };
 }
@@ -564,9 +605,17 @@ function buildSvgCashflowComparisonAndTrend(
   </div>`;
 }
 
+export interface ReportHtmlOptions {
+  receiptImageMap?: Map<string, string>;
+  includeReceipts?: boolean;
+}
+
 export function generateReportHtmlDocument(
-  report: FinancialReportPayload
+  report: FinancialReportPayload,
+  options?: ReportHtmlOptions
 ): string {
+  const includeReceipts = options?.includeReceipts ?? true;
+  const receiptImageMap = options?.receiptImageMap;
   const expenseCategories = report.categoryBreakdown.filter(
     (c) => c.type === "expense"
   );
@@ -694,7 +743,25 @@ export function generateReportHtmlDocument(
               <td style="font-family:monospace;font-size:11px;color:#5A655E;">${
                 row.txCode
               }</td>
-              <td style="font-weight:600;">${escapeHtml(row.description)}</td>
+              <td style="font-weight:600;">
+                ${escapeHtml(row.description)}
+                ${
+                  row.receiptCode
+                    ? `<div style="margin-top:3px;font-size:10.5px;font-weight:500;color:#0D6E52;">
+                        <span style="display:inline-block;background:#E6F4EF;padding:1px 6px;border-radius:4px;font-family:monospace;font-weight:700;">${escapeHtml(
+                          row.receiptCode
+                        )}</span>
+                        ${
+                          row.receiptNote
+                            ? ` <span style="color:#5A655E;">${escapeHtml(
+                                row.receiptNote
+                              )}</span>`
+                            : ""
+                        }
+                      </div>`
+                    : ""
+                }
+              </td>
               <td>${escapeHtml(row.categoryName)}</td>
               <td>${escapeHtml(row.walletInfo)}</td>
               <td>${escapeHtml(row.recordedBy)}</td>
@@ -852,6 +919,69 @@ export function generateReportHtmlDocument(
       font-size: 11.5px;
       color: #5A655E;
       margin: 0 0 12px 0;
+    }
+    .receipt-section {
+      page-break-before: always;
+      margin-top: 28px;
+    }
+    .receipt-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
+      margin-top: 12px;
+    }
+    .receipt-card {
+      border: 1px solid rgba(20, 25, 22, 0.12);
+      border-radius: 12px;
+      padding: 12px;
+      background: #FFFFFF;
+      break-inside: avoid;
+      page-break-inside: avoid;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .receipt-card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+      border-bottom: 1px solid rgba(20, 25, 22, 0.08);
+      padding-bottom: 8px;
+    }
+    .receipt-code-tag {
+      display: inline-block;
+      background: #E6F4EF;
+      color: #0D6E52;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 5px;
+    }
+    .receipt-img-wrap {
+      background: #F6F7F4;
+      border: 1px solid rgba(20, 25, 22, 0.06);
+      border-radius: 8px;
+      padding: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 180px;
+    }
+    .receipt-img-wrap img {
+      max-width: 100%;
+      max-height: 290px;
+      object-fit: contain;
+      border-radius: 6px;
+      display: block;
+    }
+    .receipt-note-box {
+      font-size: 11px;
+      color: #141916;
+      background: #F6F7F4;
+      border-radius: 6px;
+      padding: 6px 8px;
     }
     .analysis-box {
       background: #F6F7F4;
@@ -1110,6 +1240,81 @@ export function generateReportHtmlDocument(
       </tfoot>
     </table>
 
+    ${
+      includeReceipts && report.receiptAttachments.length > 0
+        ? `<div class="receipt-section">
+            <div class="section-head">
+              <h2>4. Lampiran Bukti & Foto Nota (${
+                report.receiptAttachments.length
+              } Nota)</h2>
+              <span>Dokumentasi foto nota transaksi sesuai kode referensi pada tabel mutasi</span>
+            </div>
+            <div class="receipt-grid">
+              ${report.receiptAttachments
+                .map((att) => {
+                  const src =
+                    receiptImageMap?.get(att.receiptPath) ?? att.imageSrc ?? "";
+                  const amtColor =
+                    att.type === "income"
+                      ? "#0D6E52"
+                      : att.type === "expense"
+                      ? "#C83E37"
+                      : "#141916";
+                  const amtText =
+                    att.type === "income"
+                      ? `+${formatIDR(att.amount)}`
+                      : att.type === "expense"
+                      ? `-${formatIDR(att.amount)}`
+                      : formatIDR(att.amount);
+
+                  return `<div class="receipt-card">
+                    <div class="receipt-card-head">
+                      <div>
+                        <span class="receipt-code-tag">${escapeHtml(
+                          att.receiptCode
+                        )}</span>
+                        <div style="font-size:12.5px;font-weight:700;color:#141916;margin-top:4px;">${escapeHtml(
+                          att.description
+                        )}</div>
+                        <div style="font-size:10.5px;color:#5A655E;margin-top:2px;">${escapeHtml(
+                          formatDateID(att.date)
+                        )} · ${escapeHtml(att.categoryName)} · ${escapeHtml(
+                    att.walletName
+                  )}</div>
+                      </div>
+                      <div style="text-align:right;white-space:nowrap;">
+                        <div style="font-family:monospace;font-size:12.5px;font-weight:700;color:${amtColor};">${amtText}</div>
+                        <div style="font-family:monospace;font-size:10px;color:#5A655E;">${escapeHtml(
+                          att.txCode
+                        )}</div>
+                      </div>
+                    </div>
+                    <div class="receipt-img-wrap">
+                      ${
+                        src
+                          ? `<img src="${escapeHtml(src)}" alt="${escapeHtml(
+                              att.receiptNote || att.description
+                            )}" />`
+                          : `<span style="font-size:11px;color:#5A655E;">Foto nota tidak tersedia (${escapeHtml(
+                              att.archiveFilename
+                            )})</span>`
+                      }
+                    </div>
+                    ${
+                      att.receiptNote
+                        ? `<div class="receipt-note-box"><strong>Keterangan bukti:</strong> ${escapeHtml(
+                            att.receiptNote
+                          )}</div>`
+                        : ""
+                    }
+                  </div>`;
+                })
+                .join("")}
+            </div>
+          </div>`
+        : ""
+    }
+
     <div class="footer-sign">
       <div>Dokumen dihasilkan otomatis oleh sistem <strong>SakuRuang</strong> · Akun: ${escapeHtml(
         report.accountName
@@ -1145,7 +1350,13 @@ export function generateReportExcelContent(
               }</td>
               <td style="border:1px solid #D0D5DD;padding:6px;font-weight:bold;">${escapeHtml(
                 row.description
-              )}</td>
+              )}${
+                row.receiptCode
+                  ? ` [${escapeHtml(row.receiptCode)}${
+                      row.receiptNote ? `: ${escapeHtml(row.receiptNote)}` : ""
+                    }]`
+                  : ""
+              }</td>
               <td style="border:1px solid #D0D5DD;padding:6px;">${escapeHtml(
                 row.categoryName
               )}</td>
@@ -1584,6 +1795,8 @@ export function generateReportCsvContent(
       "Uang Keluar / Debit (Rp)",
       "Mutasi Transfer (Rp)",
       "Akumulasi Kas (Rp)",
+      "Kode Nota",
+      "Keterangan Bukti",
     ].join(",")
   );
 
@@ -1601,6 +1814,8 @@ export function generateReportCsvContent(
         row.debitExpense,
         row.transferAmount,
         row.runningNet,
+        row.receiptCode ?? "",
+        row.receiptNote ?? "",
       ]
         .map(escapeCsvCell)
         .join(",")
@@ -1620,6 +1835,8 @@ export function generateReportCsvContent(
       report.totalExpense,
       report.totalTransfer,
       report.netCashflow,
+      "",
+      "",
     ]
       .map(escapeCsvCell)
       .join(",")
@@ -1628,24 +1845,31 @@ export function generateReportCsvContent(
   return `\uFEFF${lines.join("\r\n")}`;
 }
 
+export function triggerBlobDownload(filename: string, blob: Blob): void {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
 export function triggerBrowserFileDownload(params: {
   filename: string;
   content: string;
   mimeType: string;
 }): void {
   const blob = new Blob([params.content], { type: params.mimeType });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = params.filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  triggerBlobDownload(params.filename, blob);
 }
 
-export function triggerPrintHtmlReport(report: FinancialReportPayload): void {
-  const html = generateReportHtmlDocument(report);
+export function triggerPrintHtmlReport(
+  report: FinancialReportPayload,
+  options?: ReportHtmlOptions
+): void {
+  const html = generateReportHtmlDocument(report, options);
   const win = window.open("", "_blank", "width=1100,height=820");
   if (!win) {
     triggerBrowserFileDownload({
@@ -1659,7 +1883,36 @@ export function triggerPrintHtmlReport(report: FinancialReportPayload): void {
   win.document.write(html);
   win.document.close();
   win.focus();
-  setTimeout(() => {
-    win.print();
-  }, 280);
+
+  // Tunggu seluruh foto nota selesai dimuat sebelum dialog cetak muncul
+  const images = Array.from(win.document.images);
+  if (images.length === 0) {
+    setTimeout(() => win.print(), 280);
+    return;
+  }
+
+  let finished = false;
+  const runPrint = () => {
+    if (finished) return;
+    finished = true;
+    setTimeout(() => win.print(), 200);
+  };
+
+  let remaining = images.length;
+  const onDone = () => {
+    remaining -= 1;
+    if (remaining <= 0) runPrint();
+  };
+
+  for (const img of images) {
+    if (img.complete) {
+      onDone();
+    } else {
+      img.addEventListener("load", onDone, { once: true });
+      img.addEventListener("error", onDone, { once: true });
+    }
+  }
+
+  // Fallback pengaman maksimal 4 detik agar dialog print tetap terbuka
+  setTimeout(runPrint, 4000);
 }

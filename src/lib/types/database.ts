@@ -94,6 +94,8 @@ export interface Transaction {
   amount: number;
   note: string | null;
   occurred_at: string;
+  receipt_path: string | null;
+  receipt_note: string | null;
   created_by: string;
   created_at: string;
 }
@@ -248,6 +250,26 @@ export interface ReportMutationRow {
   debitExpense: number;
   transferAmount: number;
   runningNet: number;
+  receiptCode: string | null;
+  receiptNote: string | null;
+  receiptPath: string | null;
+}
+
+export interface ReportReceiptAttachment {
+  receiptCode: string;
+  txId: string;
+  txCode: string;
+  date: string;
+  description: string;
+  categoryName: string;
+  walletName: string;
+  recordedBy: string;
+  type: TransactionType;
+  amount: number;
+  receiptNote: string | null;
+  receiptPath: string;
+  archiveFilename: string;
+  imageSrc?: string;
 }
 
 export interface FinancialReportPayload {
@@ -281,5 +303,6 @@ export interface FinancialReportPayload {
   categoryBreakdown: ReportCategorySummaryItem[];
   walletBreakdown: ReportWalletSummaryItem[];
   mutationRows: ReportMutationRow[];
+  receiptAttachments: ReportReceiptAttachment[];
   transactions: TransactionWithRelations[];
 }
