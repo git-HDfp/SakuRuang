@@ -7,7 +7,9 @@ import {
   ArrowUpRight,
   ArrowsLeftRight,
   Camera,
+  CaretDown,
   Check,
+  Percent,
   Plus,
   ShieldCheck,
   Sparkle,
@@ -53,6 +55,15 @@ const ADMIN_FEE_PRESETS = [
   { label: "Rp 6.500", value: 6500 },
 ];
 
+const DISCOUNT_PCT_PRESETS = [5, 10, 20, 25];
+
+const TAX_PCT_PRESETS = [
+  { label: "PB1 10%", value: 10 },
+  { label: "PPN 11%", value: 11 },
+  { label: "PPN 12%", value: 12 },
+  { label: "Resto 15%", value: 15 },
+];
+
 export function TransactionForm({
   spaceId,
   wallets,
@@ -79,6 +90,16 @@ export function TransactionForm({
   const [adminFee, setAdminFee] = useState<number>(
     initialTransaction?.admin_fee ?? 0
   );
+
+  // Optional collapsible Discount & Tax helper (expense only, lightweight client-side)
+  const [showDiscountTax, setShowDiscountTax] = useState(false);
+  const [discountMode, setDiscountMode] = useState<"percent" | "nominal">(
+    "percent"
+  );
+  const [discountInput, setDiscountInput] = useState<number>(0);
+  const [taxMode, setTaxMode] = useState<"percent" | "nominal">("percent");
+  const [taxInput, setTaxInput] = useState<number>(0);
+  const [appendBreakdownToNote, setAppendBreakdownToNote] = useState(true);
   const [walletId, setWalletId] = useState<string>(
     initialTransaction?.wallet_id ?? wallets[0]?.id ?? ""
   );
@@ -250,6 +271,54 @@ export function TransactionForm({
     });
   }
 
+  // Lightweight O(1) discount & tax computation (expense only)
+  const discountAmount =
+    type === "expense" && amount > 0 && discountInput > 0
+      ? discountMode === "percent"
+        ? Math.min(
+            amount,
+            Math.round((amount * Math.min(100, discountInput)) / 100)
+          )
+        : Math.min(amount, Math.trunc(discountInput))
+      : 0;
+  const taxableSubtotal = Math.max(0, amount - discountAmount);
+  const taxAmount =
+    type === "expense" && taxableSubtotal > 0 && taxInput > 0
+      ? taxMode === "percent"
+        ? Math.round((taxableSubtotal * Math.min(100, taxInput)) / 100)
+        : Math.trunc(taxInput)
+      : 0;
+  const hasPriceAdjustment =
+    type === "expense" && (discountAmount > 0 || taxAmount > 0);
+  const finalAmount = hasPriceAdjustment
+    ? Math.max(0, taxableSubtotal + taxAmount)
+    : amount;
+
+  function buildFinalNote(): string {
+    const baseNote = note.trim();
+    if (!hasPriceAdjustment || !appendBreakdownToNote) {
+      return baseNote;
+    }
+    const parts: string[] = [`Subtotal ${formatIDR(amount)}`];
+    if (discountAmount > 0) {
+      parts.push(
+        discountMode === "percent"
+          ? `Diskon ${discountInput}% (-${formatIDR(discountAmount)})`
+          : `Diskon -${formatIDR(discountAmount)}`
+      );
+    }
+    if (taxAmount > 0) {
+      parts.push(
+        taxMode === "percent"
+          ? `Pajak ${taxInput}% (+${formatIDR(taxAmount)})`
+          : `Pajak +${formatIDR(taxAmount)}`
+      );
+    }
+    const breakdown = `(${parts.join(" · ")})`;
+    const combined = baseNote ? `${baseNote} ${breakdown}` : breakdown;
+    return combined.slice(0, 240);
+  }
+
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setErrorMsg(null);
@@ -258,6 +327,7 @@ export function TransactionForm({
       type === "transfer"
         ? null
         : categoryId || filteredCategories[0]?.id || null;
+    const submittedNote = buildFinalNote();
 
     startTransition(async () => {
       let finalReceiptPath: string | null = existingReceiptPath;
@@ -291,10 +361,10 @@ export function TransactionForm({
           destinationWalletId:
             type === "transfer" ? destinationWalletId : null,
           categoryId: activeCatId,
-          amount,
+          amount: finalAmount,
           adminFee: type === "transfer" ? adminFee : 0,
           occurredAt,
-          note,
+          note: submittedNote,
           receiptPath: finalReceiptPath,
           receiptNote: finalReceiptNote,
           expenseNature: type === "expense" ? expenseNature : null,
@@ -312,10 +382,10 @@ export function TransactionForm({
           destinationWalletId:
             type === "transfer" ? destinationWalletId : null,
           categoryId: activeCatId,
-          amount,
+          amount: finalAmount,
           adminFee: type === "transfer" ? adminFee : 0,
           occurredAt,
-          note,
+          note: submittedNote,
           receiptPath: finalReceiptPath,
           receiptNote: finalReceiptNote,
           expenseNature: type === "expense" ? expenseNature : null,
@@ -417,12 +487,320 @@ export function TransactionForm({
         defaultOpenKeypad={!isEditMode}
         label={
           type === "expense"
-            ? "Nominal pengeluaran"
+            ? hasPriceAdjustment
+              ? "Subtotal sebelum diskon & pajak"
+              : "Nominal pengeluaran"
             : type === "income"
             ? "Nominal pemasukan"
             : "Nominal transfer antar kantong"
         }
       />
+
+      {/* Collapsible Discount & Tax Calculator (Expense only, closed by default) */}
+      {type === "expense" && (
+        <div className="rounded-xl bg-[#F6F7F4] border border-[#141916]/[0.08] overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowDiscountTax((prev) => !prev)}
+            aria-expanded={showDiscountTax}
+            className="min-h-[42px] w-full px-3.5 py-2 flex items-center justify-between gap-2 text-left hover:bg-[#EFEFE9]/70 transition-colors cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-2 min-w-0">
+              <Percent
+                size={15}
+                weight="duotone"
+                className="text-[#0D6E52] shrink-0"
+              />
+              <span className="text-xs font-medium text-[#141916] truncate">
+                Diskon &amp; Pajak / Layanan (opsional)
+              </span>
+            </span>
+
+            <span className="inline-flex items-center gap-2 shrink-0">
+              {hasPriceAdjustment && (
+                <span className="font-mono text-[11px] font-semibold text-[#0D6E52] bg-[#E6F4EF] px-2 py-0.5 rounded-md tabular-nums">
+                  {formatIDR(finalAmount)}
+                </span>
+              )}
+              <CaretDown
+                size={14}
+                weight="bold"
+                className={`text-[#5A655E] transition-transform duration-150 ${
+                  showDiscountTax ? "rotate-180" : ""
+                }`}
+              />
+            </span>
+          </button>
+
+          {showDiscountTax && (
+            <div className="px-3.5 pb-3.5 pt-2.5 border-t border-[#141916]/[0.07] space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* Diskon */}
+                <div className="rounded-lg bg-white p-3 border border-[#141916]/[0.08] space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="tx-discount-input"
+                      className="text-xs font-medium text-[#141916]"
+                    >
+                      Diskon / Voucher
+                    </label>
+                    <div className="inline-flex rounded-md bg-[#EFEFE9] p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDiscountMode("percent");
+                          setDiscountInput((v) => Math.min(100, v));
+                        }}
+                        className={`min-h-[26px] px-2 rounded text-[11px] font-mono font-semibold cursor-pointer ${
+                          discountMode === "percent"
+                            ? "bg-white text-[#0D6E52]"
+                            : "text-[#5A655E]"
+                        }`}
+                      >
+                        %
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDiscountMode("nominal")}
+                        className={`min-h-[26px] px-2 rounded text-[11px] font-mono font-semibold cursor-pointer ${
+                          discountMode === "nominal"
+                            ? "bg-white text-[#0D6E52]"
+                            : "text-[#5A655E]"
+                        }`}
+                      >
+                        Rp
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="relative">
+                    {discountMode === "nominal" && (
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-[#5A655E]">
+                        Rp
+                      </span>
+                    )}
+                    <input
+                      id="tx-discount-input"
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      max={discountMode === "percent" ? 100 : undefined}
+                      step={discountMode === "percent" ? 1 : 1000}
+                      value={discountInput || ""}
+                      onChange={(e) => {
+                        const raw = Math.max(0, Number(e.target.value) || 0);
+                        setDiscountInput(
+                          discountMode === "percent"
+                            ? Math.min(100, raw)
+                            : Math.trunc(raw)
+                        );
+                      }}
+                      placeholder="0"
+                      className={`min-h-[40px] w-full rounded-lg bg-[#F6F7F4] py-1.5 font-mono text-xs font-medium text-[#141916] border border-[#141916]/[0.1] focus:bg-white focus:outline-none focus:border-[#0D6E52] tabular-nums ${
+                        discountMode === "nominal"
+                          ? "pl-9 pr-3"
+                          : "pl-3 pr-8"
+                      }`}
+                    />
+                    {discountMode === "percent" && (
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono text-[#5A655E]">
+                        %
+                      </span>
+                    )}
+                  </div>
+
+                  {discountMode === "percent" && (
+                    <div className="flex flex-wrap gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setDiscountInput(0)}
+                        className={`min-h-[30px] rounded-md px-2 py-0.5 text-[11px] font-mono font-medium cursor-pointer ${
+                          discountInput === 0
+                            ? "bg-[#141916] text-white"
+                            : "bg-[#F6F7F4] hover:bg-[#EFEFE9] text-[#5A655E]"
+                        }`}
+                      >
+                        0%
+                      </button>
+                      {DISCOUNT_PCT_PRESETS.map((pct) => (
+                        <button
+                          key={pct}
+                          type="button"
+                          onClick={() => setDiscountInput(pct)}
+                          className={`min-h-[30px] rounded-md px-2 py-0.5 text-[11px] font-mono font-medium cursor-pointer tabular-nums ${
+                            discountInput === pct
+                              ? "bg-[#0D6E52] text-white"
+                              : "bg-[#F6F7F4] hover:bg-[#EFEFE9] text-[#5A655E]"
+                          }`}
+                        >
+                          {pct}%
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Pajak / Biaya Layanan */}
+                <div className="rounded-lg bg-white p-3 border border-[#141916]/[0.08] space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="tx-tax-input"
+                      className="text-xs font-medium text-[#141916]"
+                    >
+                      Pajak / Layanan
+                    </label>
+                    <div className="inline-flex rounded-md bg-[#EFEFE9] p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTaxMode("percent");
+                          setTaxInput((v) => Math.min(100, v));
+                        }}
+                        className={`min-h-[26px] px-2 rounded text-[11px] font-mono font-semibold cursor-pointer ${
+                          taxMode === "percent"
+                            ? "bg-white text-[#0D6E52]"
+                            : "text-[#5A655E]"
+                        }`}
+                      >
+                        %
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTaxMode("nominal")}
+                        className={`min-h-[26px] px-2 rounded text-[11px] font-mono font-semibold cursor-pointer ${
+                          taxMode === "nominal"
+                            ? "bg-white text-[#0D6E52]"
+                            : "text-[#5A655E]"
+                        }`}
+                      >
+                        Rp
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="relative">
+                    {taxMode === "nominal" && (
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-[#5A655E]">
+                        Rp
+                      </span>
+                    )}
+                    <input
+                      id="tx-tax-input"
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      max={taxMode === "percent" ? 100 : undefined}
+                      step={taxMode === "percent" ? 0.5 : 500}
+                      value={taxInput || ""}
+                      onChange={(e) => {
+                        const raw = Math.max(0, Number(e.target.value) || 0);
+                        setTaxInput(
+                          taxMode === "percent"
+                            ? Math.min(100, raw)
+                            : Math.trunc(raw)
+                        );
+                      }}
+                      placeholder="0"
+                      className={`min-h-[40px] w-full rounded-lg bg-[#F6F7F4] py-1.5 font-mono text-xs font-medium text-[#141916] border border-[#141916]/[0.1] focus:bg-white focus:outline-none focus:border-[#0D6E52] tabular-nums ${
+                        taxMode === "nominal" ? "pl-9 pr-3" : "pl-3 pr-8"
+                      }`}
+                    />
+                    {taxMode === "percent" && (
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono text-[#5A655E]">
+                        %
+                      </span>
+                    )}
+                  </div>
+
+                  {taxMode === "percent" && (
+                    <div className="flex flex-wrap gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setTaxInput(0)}
+                        className={`min-h-[30px] rounded-md px-2 py-0.5 text-[11px] font-mono font-medium cursor-pointer ${
+                          taxInput === 0
+                            ? "bg-[#141916] text-white"
+                            : "bg-[#F6F7F4] hover:bg-[#EFEFE9] text-[#5A655E]"
+                        }`}
+                      >
+                        0%
+                      </button>
+                      {TAX_PCT_PRESETS.map((preset) => (
+                        <button
+                          key={preset.value}
+                          type="button"
+                          onClick={() => setTaxInput(preset.value)}
+                          className={`min-h-[30px] rounded-md px-2 py-0.5 text-[11px] font-mono font-medium cursor-pointer tabular-nums ${
+                            taxInput === preset.value
+                              ? "bg-[#0D6E52] text-white"
+                              : "bg-[#F6F7F4] hover:bg-[#EFEFE9] text-[#5A655E]"
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Receipt Calculation Preview */}
+              {hasPriceAdjustment && (
+                <div className="rounded-lg bg-white p-3 border border-[#0D6E52]/20 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between text-[#5A655E]">
+                    <span>Subtotal</span>
+                    <span className="font-mono tabular-nums">
+                      {formatIDR(amount)}
+                    </span>
+                  </div>
+                  {discountAmount > 0 && (
+                    <div className="flex items-center justify-between text-[#0D6E52]">
+                      <span>
+                        Diskon
+                        {discountMode === "percent"
+                          ? ` (${discountInput}%)`
+                          : ""}
+                      </span>
+                      <span className="font-mono font-medium tabular-nums">
+                        -{formatIDR(discountAmount)}
+                      </span>
+                    </div>
+                  )}
+                  {taxAmount > 0 && (
+                    <div className="flex items-center justify-between text-[#C4781A]">
+                      <span>
+                        Pajak / Layanan
+                        {taxMode === "percent" ? ` (${taxInput}%)` : ""}
+                      </span>
+                      <span className="font-mono font-medium tabular-nums">
+                        +{formatIDR(taxAmount)}
+                      </span>
+                    </div>
+                  )}
+                  <div className="pt-1.5 border-t border-[#141916]/[0.08] flex items-center justify-between font-semibold text-[#141916]">
+                    <span>Total Akhir Dibayar</span>
+                    <span className="font-mono text-sm text-[#0D6E52] tabular-nums">
+                      {formatIDR(finalAmount)}
+                    </span>
+                  </div>
+
+                  <label className="pt-1.5 flex items-center gap-2 text-[11px] text-[#5A655E] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={appendBreakdownToNote}
+                      onChange={(e) =>
+                        setAppendBreakdownToNote(e.target.checked)
+                      }
+                      className="w-4 h-4 accent-[#0D6E52] rounded cursor-pointer"
+                    />
+                    <span>Sertakan rincian diskon &amp; pajak di catatan</span>
+                  </label>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Wallet Selector(s) */}
       <div
@@ -864,7 +1242,7 @@ export function TransactionForm({
 
       <button
         type="submit"
-        disabled={isBusy || amount <= 0 || wallets.length === 0}
+        disabled={isBusy || finalAmount <= 0 || wallets.length === 0}
         className="min-h-[44px] w-full rounded-lg bg-[#0D6E52] hover:bg-[#095740] active:scale-[0.98] disabled:opacity-50 text-white px-5 py-2.5 text-sm font-medium flex items-center justify-center gap-2 transition-[background-color,transform,opacity] duration-150 cursor-pointer"
       >
         <Check size={16} weight="regular" />
@@ -874,14 +1252,14 @@ export function TransactionForm({
             : isPending
             ? "Menyimpan..."
             : isEditMode
-            ? `Simpan perubahan ${amount > 0 ? formatIDR(amount) : ""}`
+            ? `Simpan perubahan ${finalAmount > 0 ? formatIDR(finalAmount) : ""}`
             : `Simpan ${
                 type === "expense"
                   ? "pengeluaran"
                   : type === "income"
                   ? "pemasukan"
                   : "transfer"
-              } ${amount > 0 ? formatIDR(amount) : ""}`}
+              } ${finalAmount > 0 ? formatIDR(finalAmount) : ""}`}
         </span>
       </button>
 

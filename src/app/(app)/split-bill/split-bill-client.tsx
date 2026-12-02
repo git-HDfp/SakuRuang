@@ -56,6 +56,14 @@ interface DraftParticipant {
   isPaid: boolean;
 }
 
+const SPLIT_TAX_PRESETS = [
+  { label: "0%", pct: 0 },
+  { label: "PB1 10%", pct: 10 },
+  { label: "PPN 11%", pct: 11 },
+  { label: "PPN 12%", pct: 12 },
+  { label: "Resto 15%", pct: 15 },
+];
+
 export function SplitBillClient({
   session,
   splitBills,
@@ -108,6 +116,7 @@ export function SplitBillClient({
   const [title, setTitle] = useState("");
   const [totalAmount, setTotalAmount] = useState(0);
   const [extraFee, setExtraFee] = useState(0);
+  const [extraFeePct, setExtraFeePct] = useState<number | null>(0);
   const [method, setMethod] = useState<SplitMethod>("equal");
   const [paidByUserId, setPaidByUserId] = useState(session.user.id);
   const [walletId, setWalletId] = useState(session.wallets[0]?.id ?? "");
@@ -165,6 +174,7 @@ export function SplitBillClient({
     setTitle("");
     setTotalAmount(0);
     setExtraFee(0);
+    setExtraFeePct(0);
     setMethod("equal");
     setPaidByUserId(session.user.id);
     setWalletId(session.wallets[0]?.id ?? "");
@@ -215,12 +225,29 @@ export function SplitBillClient({
 
   function handleTotalAmountChange(nextTotal: number) {
     setTotalAmount(nextTotal);
+    const nextFee =
+      extraFeePct !== null
+        ? Math.round((nextTotal * extraFeePct) / 100)
+        : extraFee;
+    if (extraFeePct !== null) {
+      setExtraFee(nextFee);
+    }
     setParticipants((prev) =>
-      recalculateShares(prev, nextTotal + extraFee, method)
+      recalculateShares(prev, nextTotal + nextFee, method)
     );
   }
 
   function handleExtraFeeChange(nextFee: number) {
+    setExtraFeePct(null);
+    setExtraFee(nextFee);
+    setParticipants((prev) =>
+      recalculateShares(prev, totalAmount + nextFee, method)
+    );
+  }
+
+  function handleApplyTaxPreset(pct: number) {
+    setExtraFeePct(pct);
+    const nextFee = Math.round((totalAmount * pct) / 100);
     setExtraFee(nextFee);
     setParticipants((prev) =>
       recalculateShares(prev, totalAmount + nextFee, method)
@@ -675,27 +702,46 @@ export function SplitBillClient({
             label="Subtotal Tagihan (Rp) — Kalkulator Aktif"
           />
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="flex flex-col gap-1.5">
+          <div className="rounded-xl bg-[#F6F7F4] p-3 border border-[#141916]/[0.07] space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <label
                 htmlFor="sb-fee"
                 className="text-xs font-medium text-[#141916]"
               >
                 Pajak / Biaya Layanan (Rp)
               </label>
-              <input
-                id="sb-fee"
-                type="number"
-                min={0}
-                value={extraFee || ""}
-                onChange={(e) =>
-                  handleExtraFeeChange(Math.max(0, Number(e.target.value) || 0))
-                }
-                placeholder="0"
-                className="min-h-[42px] w-full rounded-xl bg-[#F6F7F4] px-3 py-2 text-xs font-mono text-[#141916] ring-1 ring-[#141916]/12 tabular-nums"
-              />
+              <div className="flex flex-wrap items-center gap-1">
+                {SPLIT_TAX_PRESETS.map((preset) => (
+                  <button
+                    key={preset.pct}
+                    type="button"
+                    onClick={() => handleApplyTaxPreset(preset.pct)}
+                    className={`min-h-[30px] rounded-md px-2 py-0.5 text-[11px] font-mono font-medium transition-colors cursor-pointer tabular-nums ${
+                      extraFeePct === preset.pct
+                        ? "bg-[#0D6E52] text-white"
+                        : "bg-white hover:bg-[#EFEFE9] text-[#5A655E] ring-1 ring-[#141916]/10"
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
             </div>
+            <input
+              id="sb-fee"
+              type="number"
+              inputMode="numeric"
+              min={0}
+              value={extraFee || ""}
+              onChange={(e) =>
+                handleExtraFeeChange(Math.max(0, Number(e.target.value) || 0))
+              }
+              placeholder="0"
+              className="min-h-[42px] w-full rounded-xl bg-white px-3 py-2 text-xs font-mono text-[#141916] ring-1 ring-[#141916]/12 tabular-nums"
+            />
+          </div>
 
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="flex flex-col gap-1.5">
               <label
                 htmlFor="sb-payer"
