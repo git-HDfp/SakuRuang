@@ -75,6 +75,7 @@ import type {
   AppSessionContext,
   CategorySpendPoint,
   DailySpendPoint,
+  DebtRecord,
   MonthlyCashflowPoint,
   NeedsWantsBreakdown,
   TransactionWithRelations,
@@ -87,6 +88,7 @@ export function AnalyticsClient({
   selectedMonth,
   analytics,
   transactions = [],
+  debts = [],
 }: {
   session: AppSessionContext;
   selectedMonth: string;
@@ -101,6 +103,7 @@ export function AnalyticsClient({
     savingsRate: number;
   };
   transactions?: TransactionWithRelations[];
+  debts?: DebtRecord[];
 }) {
   const router = useRouter();
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(
@@ -660,6 +663,7 @@ export function AnalyticsClient({
           spaceType={session.activeSpace.type}
           transactions={transactions}
           wallets={session.wallets}
+          debts={debts}
           defaultMonth={selectedMonth}
         />
       )}

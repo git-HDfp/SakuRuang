@@ -323,6 +323,64 @@ export const toggleSplitParticipantPaidSchema = z.object({
   recordSettlementTransaction: z.boolean().default(false),
 });
 
+// 7B. DEBTS & RECEIVABLES SCHEMAS
+export const debtTypeSchema = z.enum(["payable", "receivable"]);
+
+export const createDebtSchema = z.object({
+  spaceId: z.string().min(1, "Ruang wajib dipilih"),
+  type: debtTypeSchema,
+  personName: z
+    .string()
+    .trim()
+    .min(1, "Nama pihak / orang wajib diisi")
+    .max(80, "Nama pihak maksimal 80 karakter"),
+  title: z
+    .string()
+    .trim()
+    .min(2, "Keperluan / judul minimal 2 karakter")
+    .max(120, "Judul maksimal 120 karakter"),
+  totalAmount: z
+    .number()
+    .int("Nominal harus bilangan bulat")
+    .positive("Nominal harus lebih dari Rp 0")
+    .max(1_000_000_000_000, "Nominal terlalu besar"),
+  paidAmount: z
+    .number()
+    .int("Nominal terbayar harus bilangan bulat")
+    .min(0, "Nominal terbayar tidak boleh negatif")
+    .default(0),
+  dueDate: dateStringSchema.nullable().optional(),
+  note: z.string().trim().max(240, "Catatan maksimal 240 karakter").optional(),
+});
+
+export const updateDebtSchema = createDebtSchema.extend({
+  id: z.string().min(1, "ID catatan wajib diisi"),
+});
+
+export const recordDebtPaymentSchema = z
+  .object({
+    debtId: z.string().min(1, "ID catatan wajib diisi"),
+    spaceId: z.string().min(1, "Ruang wajib dipilih"),
+    amount: z
+      .number()
+      .int("Nominal pembayaran harus bilangan bulat")
+      .positive("Nominal pembayaran harus lebih dari Rp 0")
+      .max(1_000_000_000_000, "Nominal terlalu besar"),
+    recordToWallet: z.boolean().default(false),
+    walletId: z.string().nullable().optional(),
+    occurredAt: dateStringSchema,
+    note: z.string().trim().max(200, "Catatan maksimal 200 karakter").optional(),
+  })
+  .superRefine((val, ctx) => {
+    if (val.recordToWallet && !val.walletId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Pilih kantong tujuan/sumber untuk mencatat ke transaksi",
+        path: ["walletId"],
+      });
+    }
+  });
+
 // 8. REPORT EXPORT FILTER SCHEMA
 export const reportFilterSchema = z
   .object({

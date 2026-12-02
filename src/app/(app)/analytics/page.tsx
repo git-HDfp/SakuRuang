@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import {
   getAppSessionContext,
   getSpaceAnalytics,
+  getSpaceDebts,
   getSpaceTransactions,
 } from "@/lib/data/repository";
 import { getCurrentMonthKey } from "@/lib/format";
@@ -15,9 +16,10 @@ async function AnalyticsContent({ month }: { month: string }) {
     redirect("/login");
   }
 
-  const [analytics, transactions] = await Promise.all([
+  const [analytics, transactions, debts] = await Promise.all([
     getSpaceAnalytics(session.activeSpace.id, month),
     getSpaceTransactions(session.activeSpace.id),
+    getSpaceDebts(session.activeSpace.id),
   ]);
 
   return (
@@ -26,6 +28,7 @@ async function AnalyticsContent({ month }: { month: string }) {
       selectedMonth={month}
       analytics={analytics}
       transactions={transactions}
+      debts={debts}
     />
   );
 }

@@ -17,6 +17,7 @@ import {
   GameController,
   Gift,
   GraduationCap,
+  HandCoins,
   Heartbeat,
   House,
   Lightning,
@@ -55,6 +56,7 @@ export const AVAILABLE_ICONS = [
   "Receipt",
   "Heartbeat",
   "GraduationCap",
+  "HandCoins",
   "GameController",
   "ArrowsLeftRight",
   "Tag",
@@ -120,6 +122,8 @@ export function CategoryIcon({
       return <Heartbeat size={size} weight={weight} className={className} />;
     case "GraduationCap":
       return <GraduationCap size={size} weight={weight} className={className} />;
+    case "HandCoins":
+      return <HandCoins size={size} weight={weight} className={className} />;
     case "GameController":
       return <GameController size={size} weight={weight} className={className} />;
     case "ArrowsLeftRight":

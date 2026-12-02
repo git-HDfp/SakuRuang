@@ -12,6 +12,7 @@ import {
   ArrowsLeftRight,
   Calculator,
   ChartPieSlice,
+  HandCoins,
   PencilSimple,
   Plus,
   Receipt,
@@ -84,6 +85,7 @@ import type {
   BudgetWithProgress,
   CategorySpendPoint,
   DailySpendPoint,
+  DebtRecord,
   MonthlyCashflowPoint,
   NeedsWantsBreakdown,
   SplitBillWithParticipants,
@@ -99,6 +101,7 @@ export function DashboardClient({
   recentTransactions,
   budgets,
   splitBills,
+  debts = [],
   analytics,
 }: {
   session: AppSessionContext;
@@ -106,6 +109,7 @@ export function DashboardClient({
   recentTransactions: TransactionWithRelations[];
   budgets: BudgetWithProgress[];
   splitBills: SplitBillWithParticipants[];
+  debts?: DebtRecord[];
   analytics: {
     monthlyCashflow: MonthlyCashflowPoint[];
     dailySpend: DailySpendPoint[];
@@ -140,6 +144,18 @@ export function DashboardClient({
     (acc, sb) => acc + sb.outstanding_amount,
     0
   );
+
+  const activeDebts = debts.filter((d) => d.status !== "settled");
+  const totalPayableOutstanding = activeDebts
+    .filter((d) => d.type === "payable")
+    .reduce((acc, d) => acc + d.remaining_amount, 0);
+  const totalReceivableOutstanding = activeDebts
+    .filter((d) => d.type === "receivable")
+    .reduce((acc, d) => acc + d.remaining_amount, 0);
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const overdueDebtsCount = activeDebts.filter(
+    (d) => d.due_date && d.due_date.slice(0, 10) < todayStr
+  ).length;
 
   const orderedWallets = useMemo(() => {
     const base = session.wallets.slice(0, 4);
@@ -817,6 +833,69 @@ export function DashboardClient({
                     })}
                   </div>
                 </LayoutGroup>
+              </div>
+            )}
+          </BezelCard>
+
+          <BezelCard>
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2">
+                <HandCoins
+                  size={16}
+                  weight="duotone"
+                  className="text-[#0D6E52]"
+                />
+                <h2 className="text-base font-medium tracking-tight text-[#141916]">
+                  Utang & piutang
+                </h2>
+              </div>
+              <Link
+                href="/debts"
+                className="text-xs font-medium text-[#0D6E52] hover:underline flex items-center gap-1"
+              >
+                <span>Kelola</span>
+                <ArrowRight size={12} weight="regular" />
+              </Link>
+            </div>
+
+            {activeDebts.length === 0 ? (
+              <p className="text-xs text-[#5A655E] py-1">
+                Tidak ada utang atau piutang aktif.{" "}
+                <Link
+                  href="/debts"
+                  className="text-[#0D6E52] font-medium underline"
+                >
+                  Catat sekarang
+                </Link>
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="rounded-xl bg-[#C83E37]/[0.06] border border-[#C83E37]/15 p-3">
+                    <p className="text-[11px] text-[#9B2C26]">Sisa utang</p>
+                    <p className="mt-0.5 font-mono text-sm font-semibold text-[#C83E37] tabular-nums">
+                      <MaskedMoney
+                        amount={totalPayableOutstanding}
+                        maskLength={5}
+                      />
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-[#E6F4EF]/70 border border-[#0D6E52]/15 p-3">
+                    <p className="text-[11px] text-[#0D6E52]">Sisa piutang</p>
+                    <p className="mt-0.5 font-mono text-sm font-semibold text-[#0D6E52] tabular-nums">
+                      <MaskedMoney
+                        amount={totalReceivableOutstanding}
+                        maskLength={5}
+                      />
+                    </p>
+                  </div>
+                </div>
+
+                {overdueDebtsCount > 0 && (
+                  <p className="text-[11px] font-medium text-[#C83E37] bg-[#C83E37]/[0.08] rounded-lg px-2.5 py-1.5">
+                    {overdueDebtsCount} catatan sudah melewati tanggal jatuh tempo.
+                  </p>
+                )}
               </div>
             )}
           </BezelCard>

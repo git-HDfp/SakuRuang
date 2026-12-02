@@ -68,16 +68,19 @@ import {
 } from "@/lib/format";
 import type {
   AppSessionContext,
+  DebtRecord,
   TransactionWithRelations,
 } from "@/lib/types/database";
 
 export function TransactionsClient({
   session,
   initialTransactions,
+  debts = [],
   currentMonth,
 }: {
   session: AppSessionContext;
   initialTransactions: TransactionWithRelations[];
+  debts?: DebtRecord[];
   currentMonth: string;
 }) {
   const router = useRouter();
@@ -801,6 +804,7 @@ export function TransactionsClient({
           spaceType={session.activeSpace.type}
           transactions={initialTransactions}
           wallets={session.wallets}
+          debts={debts}
           defaultMonth={monthFilter !== "all" ? monthFilter : currentMonth}
         />
       )}

@@ -11,6 +11,9 @@ import type {
   Category,
   CategorySpendPoint,
   DailySpendPoint,
+  DebtRecord,
+  DebtStatus,
+  DebtType,
   ExpenseNature,
   MonthlyCashflowPoint,
   NeedsWantsBreakdown,
@@ -908,6 +911,85 @@ export const getInvitePreviewByCode = cache(
       space_name: sp?.name ?? "Ruang Keluarga",
       inviter_name: pr?.full_name ?? "Pengundang",
     };
+  }
+);
+
+export const getSpaceDebts = cache(
+  async (spaceId: string): Promise<DebtRecord[]> => {
+    if (!isSupabaseConfigured()) return [];
+
+    const supabase = await getSupabase();
+    const [debtsRes, members] = await Promise.all([
+      supabase
+        .from("debts")
+        .select(
+          "id, space_id, type, person_name, title, total_amount, paid_amount, due_date, note, status, settled_at, created_by, created_at, updated_at"
+        )
+        .eq("space_id", spaceId)
+        .order("status", { ascending: true })
+        .order("due_date", { ascending: true, nullsFirst: false })
+        .order("created_at", { ascending: false }),
+      getSpaceMembersCached(spaceId),
+    ]);
+
+    if (debtsRes.error) {
+      // Fallback aman bila migrasi 0006_debts_receivables.sql belum dijalankan di Supabase
+      return [];
+    }
+
+    const profMap = new Map(
+      members
+        .filter((m) => m.profile !== null)
+        .map((m) => [m.user_id, m.profile as Profile])
+    );
+
+    const rows = (debtsRes.data ?? []).map((row) => {
+      const totalAmount = Number(row.total_amount);
+      const paidAmount = Math.min(totalAmount, Math.max(0, Number(row.paid_amount ?? 0)));
+      const remainingAmount = Math.max(0, totalAmount - paidAmount);
+      const progressPercentage =
+        totalAmount > 0 ? Math.min(100, Math.round((paidAmount / totalAmount) * 100)) : 0;
+      const status: DebtStatus =
+        row.status === "settled" || row.status === "partial" || row.status === "open"
+          ? row.status
+          : remainingAmount === 0
+          ? "settled"
+          : paidAmount > 0
+          ? "partial"
+          : "open";
+      const type: DebtType = row.type === "receivable" ? "receivable" : "payable";
+
+      return {
+        id: String(row.id),
+        space_id: String(row.space_id),
+        type,
+        person_name: String(row.person_name),
+        title: String(row.title),
+        total_amount: totalAmount,
+        paid_amount: paidAmount,
+        remaining_amount: remainingAmount,
+        progress_percentage: progressPercentage,
+        due_date: row.due_date ? String(row.due_date) : null,
+        note: row.note ? String(row.note) : null,
+        status,
+        settled_at: row.settled_at ? String(row.settled_at) : null,
+        created_by: String(row.created_by),
+        creator_name: profMap.get(String(row.created_by))?.full_name ?? "Anggota",
+        created_at: String(row.created_at),
+        updated_at: String(row.updated_at ?? row.created_at),
+      };
+    });
+
+    // Urutkan: belum lunas (due_date paling dekat duluan) -> sudah lunas di bawah
+    return rows.sort((a, b) => {
+      const aSettled = a.status === "settled" ? 1 : 0;
+      const bSettled = b.status === "settled" ? 1 : 0;
+      if (aSettled !== bSettled) return aSettled - bSettled;
+      if (a.due_date && b.due_date) return a.due_date.localeCompare(b.due_date);
+      if (a.due_date && !b.due_date) return -1;
+      if (!a.due_date && b.due_date) return 1;
+      return b.created_at.localeCompare(a.created_at);
+    });
   }
 );
 

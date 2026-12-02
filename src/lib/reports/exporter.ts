@@ -5,11 +5,15 @@ import {
   getTodayISO,
 } from "@/lib/format";
 import type {
+  DebtRecord,
   FinancialReportPayload,
   ReportCategorySummaryItem,
   ReportDailyTrendItem,
+  ReportDebtItem,
+  ReportDebtSummary,
   ReportFilterInput,
   ReportMutationRow,
+  ReportNeedsWantsSummary,
   ReportReceiptAttachment,
   ReportWalletSummaryItem,
   TransactionWithRelations,
@@ -51,6 +55,17 @@ function countDaysInclusive(startDate: string, endDate: string): number {
   return Math.max(1, diff);
 }
 
+function diffDaysFromToday(isoDate: string): number {
+  const today = getTodayISO();
+  const [ty, tm, td] = today.split("-").map(Number);
+  const [dy, dm, dd] = isoDate.slice(0, 10).split("-").map(Number);
+  return Math.round(
+    (Date.UTC(dy, (dm || 1) - 1, dd || 1) -
+      Date.UTC(ty, (tm || 1) - 1, td || 1)) /
+      (1000 * 60 * 60 * 24)
+  );
+}
+
 function formatFullTimestampWIB(now: Date = new Date()): string {
   const isoDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
     2,
@@ -70,6 +85,22 @@ function buildTextProgressBar(percentage: number, width = 14): string {
   return `${"█".repeat(filled)}${"░".repeat(empty)}`;
 }
 
+function escapeHtml(raw: string | number): string {
+  return String(raw ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function escapeCsvCell(value: string | number): string {
+  const str = String(value ?? "");
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
 export function resolveReportDateBounds(filter: ReportFilterInput): {
   startDate: string;
   endDate: string;
@@ -83,7 +114,7 @@ export function resolveReportDateBounds(filter: ReportFilterInput): {
     return {
       startDate,
       endDate,
-      periodLabel: `Mingguan (${formatDateID(startDate)} - ${formatDateID(endDate)})`,
+      periodLabel: `Mingguan (${formatDateID(startDate)} – ${formatDateID(endDate)})`,
     };
   }
 
@@ -103,7 +134,92 @@ export function resolveReportDateBounds(filter: ReportFilterInput): {
   return {
     startDate,
     endDate,
-    periodLabel: `Rentang Tanggal (${formatDateID(startDate)} - ${formatDateID(endDate)})`,
+    periodLabel: `Rentang Tanggal (${formatDateID(startDate)} – ${formatDateID(endDate)})`,
+  };
+}
+
+function buildDebtReportSummary(
+  debts: DebtRecord[],
+  startDate: string,
+  endDate: string
+): ReportDebtSummary {
+  // Sertakan seluruh utang/piutang yang masih belum lunas + yang dilunasi pada periode laporan
+  const included = debts.filter((d) => {
+    if (d.status !== "settled") return true;
+    const settledDate = (d.settled_at ?? d.updated_at ?? d.created_at).slice(
+      0,
+      10
+    );
+    return settledDate >= startDate && settledDate <= endDate;
+  });
+
+  let totalPayableOutstanding = 0;
+  let totalReceivableOutstanding = 0;
+  let activeCount = 0;
+  let overdueCount = 0;
+  let settledInPeriodCount = 0;
+
+  const items: ReportDebtItem[] = included.map((d, idx) => {
+    const isSettled = d.status === "settled";
+    let dueStatusLabel = "Tanpa tenggat";
+
+    if (isSettled) {
+      settledInPeriodCount += 1;
+      dueStatusLabel = d.settled_at
+        ? `Lunas ${formatDateID(d.settled_at)}`
+        : "Sudah Lunas";
+    } else {
+      activeCount += 1;
+      if (d.type === "payable") totalPayableOutstanding += d.remaining_amount;
+      else totalReceivableOutstanding += d.remaining_amount;
+
+      if (d.due_date) {
+        const diff = diffDaysFromToday(d.due_date);
+        if (diff < 0) {
+          overdueCount += 1;
+          dueStatusLabel = `Terlambat ${Math.abs(diff)} hr`;
+        } else if (diff === 0) {
+          dueStatusLabel = "Jatuh tempo hari ini";
+        } else if (diff <= 3) {
+          dueStatusLabel = `Segera (H-${diff})`;
+        } else {
+          dueStatusLabel = formatDateID(d.due_date);
+        }
+      }
+    }
+
+    const statusLabel =
+      d.status === "settled"
+        ? "Lunas"
+        : d.status === "partial"
+        ? `Cicil (${d.progress_percentage}%)`
+        : "Belum Lunas";
+
+    return {
+      rowNumber: idx + 1,
+      type: d.type,
+      typeLabel: d.type === "payable" ? "Utang Saya" : "Piutang",
+      personName: d.person_name,
+      title: d.title,
+      dueDate: d.due_date ? d.due_date.slice(0, 10) : null,
+      dueStatusLabel,
+      totalAmount: d.total_amount,
+      paidAmount: d.paid_amount,
+      remainingAmount: d.remaining_amount,
+      status: d.status,
+      statusLabel,
+      note: d.note,
+    };
+  });
+
+  return {
+    totalPayableOutstanding,
+    totalReceivableOutstanding,
+    netDebtPosition: totalReceivableOutstanding - totalPayableOutstanding,
+    activeCount,
+    overdueCount,
+    settledInPeriodCount,
+    items,
   };
 }
 
@@ -115,6 +231,7 @@ export function buildFinancialReportPayload(params: {
   filter: ReportFilterInput;
   transactions: TransactionWithRelations[];
   wallets: Pick<Wallet, "id" | "name" | "balance">[];
+  debts?: DebtRecord[];
 }): FinancialReportPayload {
   const now = new Date();
   const { startDate, endDate, periodLabel } = resolveReportDateBounds(
@@ -122,7 +239,6 @@ export function buildFinancialReportPayload(params: {
   );
   const totalDays = countDaysInclusive(startDate, endDate);
 
-  // Filter transactions within [startDate, endDate]
   const filteredDesc = params.transactions
     .filter((tx) => {
       const txDate = tx.occurred_at.slice(0, 10);
@@ -130,13 +246,16 @@ export function buildFinancialReportPayload(params: {
     })
     .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at));
 
-  // Chronological order (oldest -> newest) for running balance mutation ledger
   const chronological = [...filteredDesc].reverse();
 
   let totalIncome = 0;
   let totalExpense = 0;
   let totalTransfer = 0;
   let expenseTxCount = 0;
+  let needsAmount = 0;
+  let wantsAmount = 0;
+  let needsCount = 0;
+  let wantsCount = 0;
 
   const categoryMap = new Map<
     string,
@@ -181,6 +300,14 @@ export function buildFinancialReportPayload(params: {
       expenseTxCount += 1;
       dayBucket.expense += tx.amount;
 
+      if (tx.expense_nature === "want") {
+        wantsAmount += tx.amount;
+        wantsCount += 1;
+      } else {
+        needsAmount += tx.amount;
+        needsCount += 1;
+      }
+
       const flow = walletFlowMap.get(tx.wallet_id) ?? { inflow: 0, outflow: 0 };
       flow.outflow += tx.amount;
       walletFlowMap.set(tx.wallet_id, flow);
@@ -194,6 +321,8 @@ export function buildFinancialReportPayload(params: {
         debitExpense = fee;
         runningNet -= fee;
         dayBucket.expense += fee;
+        needsAmount += fee;
+        needsCount += 1;
       }
 
       const srcFlow = walletFlowMap.get(tx.wallet_id) ?? {
@@ -236,16 +365,22 @@ export function buildFinancialReportPayload(params: {
     ).padStart(3, "0")}`;
 
     const baseDesc = tx.note || tx.category_name || "Mutasi Antar Kantong";
-    const description =
+    const natureSuffix =
+      tx.type === "expense" && tx.expense_nature
+        ? ` [${tx.expense_nature === "want" ? "Keinginan" : "Kebutuhan"}]`
+        : "";
+    const feeSuffix =
       tx.type === "transfer" && (tx.admin_fee ?? 0) > 0
-        ? `${baseDesc} (biaya admin ${formatIDR(tx.admin_fee)})`
-        : baseDesc;
+        ? ` (admin ${formatIDR(tx.admin_fee)})`
+        : "";
+    const description = `${baseDesc}${natureSuffix}${feeSuffix}`;
+
     const categoryName =
       tx.type === "transfer"
         ? "Transfer Antar Kantong"
         : tx.category_name ?? "Umum";
     const walletInfo = tx.destination_wallet_name
-      ? `${tx.wallet_name} -> ${tx.destination_wallet_name}`
+      ? `${tx.wallet_name} → ${tx.destination_wallet_name}`
       : tx.wallet_name;
 
     let receiptCode: string | null = null;
@@ -255,18 +390,19 @@ export function buildFinancialReportPayload(params: {
       receiptCode = `NOTA-${paddedNum}`;
       const extMatch = tx.receipt_path.match(/\.([a-zA-Z0-9]+)$/);
       const ext = extMatch ? extMatch[1].toLowerCase() : "jpg";
-      const slugTitle = description
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-+|-+$/g, "")
-        .slice(0, 32) || "transaksi";
+      const slugTitle =
+        baseDesc
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "")
+          .slice(0, 32) || "transaksi";
 
       receiptAttachments.push({
         receiptCode,
         txId: tx.id,
         txCode: shortCode,
         date: dateKey,
-        description,
+        description: baseDesc,
         categoryName,
         walletName: walletInfo,
         recordedBy: tx.creator_name,
@@ -322,8 +458,7 @@ export function buildFinancialReportPayload(params: {
 
   const walletBreakdown: ReportWalletSummaryItem[] = params.wallets.map((w) => {
     const flow = walletFlowMap.get(w.id) ?? { inflow: 0, outflow: 0 };
-    const estimatedOpeningBalance =
-      w.balance - flow.inflow + flow.outflow;
+    const estimatedOpeningBalance = w.balance - flow.inflow + flow.outflow;
     const sharePercentage =
       totalWalletBalance > 0
         ? Math.round((Math.max(0, w.balance) / totalWalletBalance) * 100)
@@ -338,7 +473,6 @@ export function buildFinancialReportPayload(params: {
     };
   });
 
-  // Build daily trend points (sorted by date)
   const dailyTrend: ReportDailyTrendItem[] = Array.from(dailyMap.entries())
     .sort((a, b) => a[0].localeCompare(b[0]))
     .map(([date, vals]) => ({
@@ -357,6 +491,37 @@ export function buildFinancialReportPayload(params: {
   const avgDailyExpense = Math.round(totalExpense / totalDays);
   const avgTransactionExpense =
     expenseTxCount > 0 ? Math.round(totalExpense / expenseTxCount) : 0;
+
+  const totalClassified = needsAmount + wantsAmount;
+  const needsShareOfExpense =
+    totalClassified > 0 ? Math.round((needsAmount / totalClassified) * 100) : 0;
+  const wantsShareOfExpense =
+    totalClassified > 0 ? 100 - needsShareOfExpense : 0;
+  const hasIncomeBase = totalIncome > 0;
+  const needsWantsSummary: ReportNeedsWantsSummary = {
+    needsAmount,
+    wantsAmount,
+    needsCount,
+    wantsCount,
+    needsShareOfExpense,
+    wantsShareOfExpense,
+    needsPctOfIncome: hasIncomeBase
+      ? Math.round((needsAmount / totalIncome) * 100)
+      : 0,
+    wantsPctOfIncome: hasIncomeBase
+      ? Math.round((wantsAmount / totalIncome) * 100)
+      : 0,
+    savingsPctOfIncome: hasIncomeBase
+      ? Math.max(0, Math.round((netCashflow / totalIncome) * 100))
+      : 0,
+    hasIncomeBase,
+  };
+
+  const debtSummary = buildDebtReportSummary(
+    params.debts ?? [],
+    startDate,
+    endDate
+  );
 
   const expenseCategories = categoryBreakdown.filter(
     (c) => c.type === "expense"
@@ -379,14 +544,14 @@ export function buildFinancialReportPayload(params: {
     healthStatus = {
       label: "Periode Pengeluaran Aktif",
       summary:
-        "Tidak ada pemasukan yang dicatat pada rentang ini, fokus pada pengendalian pengeluaran harian.",
+        "Tidak ada pemasukan yang dicatat pada rentang ini; fokus pada pengendalian pengeluaran harian.",
       tone: "warning",
     };
   } else if (netCashflow < 0) {
     healthStatus = {
       label: "Defisit Arus Kas",
       summary:
-        "Total pengeluaran melampaui pemasukan pada periode ini. Evaluasi kategori dengan serapan tertinggi.",
+        "Total pengeluaran melampaui pemasukan pada periode ini. Evaluasi pos Keinginan dan kategori tertinggi.",
       tone: "danger",
     };
   } else if (savingsRate < 15) {
@@ -399,7 +564,7 @@ export function buildFinancialReportPayload(params: {
   }
 
   const insights: string[] = [
-    `Rata-rata pengeluaran harian selama ${totalDays} hari pada periode ini adalah ${formatIDR(
+    `Rata-rata pengeluaran harian selama ${totalDays} hari adalah ${formatIDR(
       avgDailyExpense
     )}/hari (${expenseTxCount} transaksi pengeluaran).`,
     topExpenseCat
@@ -407,17 +572,35 @@ export function buildFinancialReportPayload(params: {
           topExpenseCat.totalAmount
         )} (${topExpenseCat.percentage}% dari total keluar).`
       : "Belum ada pengeluaran per kategori yang tercatat pada periode ini.",
+    totalClassified > 0
+      ? `Komposisi pengeluaran: Kebutuhan ${formatIDR(
+          needsAmount
+        )} (${needsShareOfExpense}%) vs Keinginan ${formatIDR(
+          wantsAmount
+        )} (${wantsShareOfExpense}%).`
+      : "Belum ada pengeluaran yang terpetakan ke Kebutuhan/Keinginan pada periode ini.",
     largestExpenseTx
-      ? `Transaksi pengeluaran tunggal tertinggi adalah "${
+      ? `Pengeluaran tunggal tertinggi: "${
           largestExpenseTx.note || largestExpenseTx.category_name
         }" senilai ${formatIDR(largestExpenseTx.amount)} pada ${formatDateID(
           largestExpenseTx.occurred_at
         )}.`
-      : "Tidak ada transaksi pengeluaran tunggal pada rentang tanggal ini.",
-    `Total dana aktif di seluruh kantong saat ini berjumlah ${formatIDR(
-      totalWalletBalance
-    )} yang tersebar di ${params.wallets.length} kantong.`,
+      : `Total dana aktif di seluruh kantong saat ini berjumlah ${formatIDR(
+          totalWalletBalance
+        )} di ${params.wallets.length} kantong.`,
   ];
+
+  if (debtSummary.activeCount > 0) {
+    insights.push(
+      `Posisi Utang/Piutang aktif: Sisa Utang ${formatIDR(
+        debtSummary.totalPayableOutstanding
+      )} · Sisa Piutang ${formatIDR(debtSummary.totalReceivableOutstanding)}${
+        debtSummary.overdueCount > 0
+          ? ` (${debtSummary.overdueCount} melewati jatuh tempo).`
+          : "."
+      }`
+    );
+  }
 
   const dateStampCode = now.toISOString().slice(0, 10).replace(/-/g, "");
   const timeStampCode = `${String(now.getHours()).padStart(2, "0")}${String(
@@ -426,8 +609,8 @@ export function buildFinancialReportPayload(params: {
 
   return {
     reportId: `SR-${dateStampCode}-${timeStampCode}`,
-    accountName: params.accountName || "Raka Pratama",
-    accountEmail: params.accountEmail || "raka@sakuruang.id",
+    accountName: params.accountName || "Pengguna SakuRuang",
+    accountEmail: params.accountEmail || "",
     spaceName: params.spaceName,
     spaceTypeLabel:
       params.spaceType === "family" ? "Ruang Keluarga" : "Ruang Pribadi",
@@ -449,20 +632,14 @@ export function buildFinancialReportPayload(params: {
     healthStatus,
     insights,
     dailyTrend,
+    needsWantsSummary,
     categoryBreakdown,
     walletBreakdown,
+    debtSummary,
     mutationRows,
     receiptAttachments,
     transactions: filteredDesc,
   };
-}
-
-function escapeHtml(raw: string | number): string {
-  return String(raw ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
 
 function buildSvgDonutChart(
@@ -470,10 +647,10 @@ function buildSvgDonutChart(
   totalExpense: number
 ): string {
   if (expenseCategories.length === 0 || totalExpense <= 0) {
-    return `<div style="height:180px;display:flex;align-items:center;justify-content:center;color:#5A655E;font-size:12px;background:#F6F7F4;border-radius:14px;">Belum ada data pengeluaran pada periode ini</div>`;
+    return `<div style="height:155px;display:flex;align-items:center;justify-content:center;color:#5A655E;font-size:11px;background:#F6F7F4;border-radius:10px;">Belum ada data pengeluaran pada periode ini</div>`;
   }
 
-  const radius = 58;
+  const radius = 52;
   const circumference = 2 * Math.PI * radius;
   let cumulativePercent = 0;
 
@@ -485,15 +662,15 @@ function buildSvgDonutChart(
     const color = cat.color || CHART_PALETTE[idx % CHART_PALETTE.length];
 
     return `<circle
-      cx="80"
-      cy="80"
+      cx="72"
+      cy="72"
       r="${radius}"
       fill="transparent"
       stroke="${color}"
-      stroke-width="22"
+      stroke-width="19"
       stroke-dasharray="${dashLength.toFixed(2)} ${circumference.toFixed(2)}"
       stroke-dashoffset="${dashOffset.toFixed(2)}"
-      transform="rotate(-90 80 80)"
+      transform="rotate(-90 72 72)"
     />`;
   });
 
@@ -501,28 +678,28 @@ function buildSvgDonutChart(
     .slice(0, 5)
     .map((cat, idx) => {
       const color = cat.color || CHART_PALETTE[idx % CHART_PALETTE.length];
-      return `<div style="display:flex;align-items:center;justify-content:space-between;font-size:11.5px;padding:4px 0;border-bottom:1px dashed rgba(20,25,22,0.08);">
-        <div style="display:flex;align-items:center;gap:7px;">
-          <span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${color};"></span>
-          <span style="font-weight:600;color:#141916;">${escapeHtml(
+      return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:10.5px;padding:3.5px 0;border-bottom:1px dashed rgba(20,25,22,0.08);">
+        <div style="display:flex;align-items:center;gap:6px;min-width:0;">
+          <span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${color};flex-shrink:0;"></span>
+          <span style="font-weight:600;color:#141916;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(
             cat.categoryName
           )}</span>
         </div>
-        <div style="font-family:'JetBrains Mono',monospace;font-size:11px;color:#5A655E;">
-          <strong style="color:#141916;">${cat.percentage}%</strong> (${formatIDR(
+        <div style="font-family:'JetBrains Mono',monospace;font-size:10px;color:#5A655E;white-space:nowrap;">
+          <strong style="color:#141916;">${cat.percentage}%</strong> · ${formatIDR(
         cat.totalAmount
-      )})
+      )}
         </div>
       </div>`;
     })
     .join("");
 
-  return `<div style="display:flex;align-items:center;gap:18px;">
-    <svg width="160" height="160" viewBox="0 0 160 160" style="flex-shrink:0;">
-      <circle cx="80" cy="80" r="${radius}" fill="transparent" stroke="#EFEFE9" stroke-width="22" />
+  return `<div style="display:flex;align-items:center;gap:14px;">
+    <svg width="144" height="144" viewBox="0 0 144 144" style="flex-shrink:0;">
+      <circle cx="72" cy="72" r="${radius}" fill="transparent" stroke="#EFEFE9" stroke-width="19" />
       ${segments.join("")}
-      <text x="80" y="76" text-anchor="middle" style="font-size:10px;fill:#5A655E;font-weight:600;">TOTAL KELUAR</text>
-      <text x="80" y="92" text-anchor="middle" style="font-size:11px;fill:#141916;font-family:monospace;font-weight:700;">${escapeHtml(
+      <text x="72" y="69" text-anchor="middle" style="font-size:8.5px;fill:#5A655E;font-weight:700;">KELUAR</text>
+      <text x="72" y="83" text-anchor="middle" style="font-size:9.5px;fill:#141916;font-family:monospace;font-weight:700;">${escapeHtml(
         formatIDR(totalExpense)
       )}</text>
     </svg>
@@ -547,73 +724,64 @@ function buildSvgCashflowComparisonAndTrend(
 
   const barsSvg =
     trendPoints.length === 0
-      ? `<text x="180" y="65" text-anchor="middle" style="font-size:11px;fill:#5A655E;">Tidak ada aktivitas harian</text>`
+      ? `<text x="180" y="56" text-anchor="middle" style="font-size:10px;fill:#5A655E;">Tidak ada aktivitas harian</text>`
       : trendPoints
           .map((pt, idx) => {
             const slotWidth = 340 / Math.max(1, trendPoints.length);
             const xBase = 16 + idx * slotWidth;
             const incH = Math.max(
               2,
-              Math.round((pt.income / maxDaily) * 72)
+              Math.round((pt.income / maxDaily) * 62)
             );
             const expH = Math.max(
               2,
-              Math.round((pt.expense / maxDaily) * 72)
+              Math.round((pt.expense / maxDaily) * 62)
             );
+            const barW = Math.min(10, slotWidth * 0.35);
             return `<g>
-              <rect x="${(xBase + 2).toFixed(1)}" y="${92 - incH}" width="${Math.min(
-              11,
-              slotWidth * 0.36
-            ).toFixed(1)}" height="${incH}" rx="2" fill="#0D6E52" />
-              <rect x="${(xBase + 4 + Math.min(11, slotWidth * 0.36)).toFixed(
-                1
-              )}" y="${92 - expH}" width="${Math.min(
-              11,
-              slotWidth * 0.36
-            ).toFixed(1)}" height="${expH}" rx="2" fill="#C83E37" />
-              <text x="${(xBase + slotWidth * 0.38).toFixed(
-                1
-              )}" y="108" text-anchor="middle" style="font-size:8.5px;fill:#5A655E;font-family:monospace;">${escapeHtml(
+              <rect x="${(xBase + 2).toFixed(1)}" y="${80 - incH}" width="${barW.toFixed(1)}" height="${incH}" rx="2" fill="#0D6E52" />
+              <rect x="${(xBase + 4 + barW).toFixed(1)}" y="${80 - expH}" width="${barW.toFixed(1)}" height="${expH}" rx="2" fill="#C83E37" />
+              <text x="${(xBase + slotWidth * 0.38).toFixed(1)}" y="95" text-anchor="middle" style="font-size:8px;fill:#5A655E;font-family:monospace;">${escapeHtml(
               pt.label
             )}</text>
             </g>`;
           })
           .join("");
 
-  return `<div style="display:flex;flex-direction:column;gap:14px;">
-    <div style="space-y:8px;">
-      <div style="margin-bottom:8px;">
-        <div style="display:flex;justify-content:space-between;font-size:11.5px;margin-bottom:3px;">
+  return `<div style="display:flex;flex-direction:column;gap:10px;">
+    <div>
+      <div style="margin-bottom:6px;">
+        <div style="display:flex;justify-content:space-between;font-size:10.5px;margin-bottom:3px;">
           <span style="font-weight:600;color:#0D6E52;">Uang Masuk (Kredit)</span>
-          <span style="font-family:monospace;font-weight:700;color:#0D6E52;">${formatIDR(
+          <span style="font-family:'JetBrains Mono',monospace;font-weight:700;color:#0D6E52;">${formatIDR(
             report.totalIncome
           )}</span>
         </div>
-        <div style="height:10px;background:#EFEFE9;border-radius:999px;overflow:hidden;">
+        <div style="height:8px;background:#EFEFE9;border-radius:999px;overflow:hidden;">
           <div style="height:100%;width:${incomePct}%;background:#0D6E52;border-radius:999px;"></div>
         </div>
       </div>
 
       <div>
-        <div style="display:flex;justify-content:space-between;font-size:11.5px;margin-bottom:3px;">
+        <div style="display:flex;justify-content:space-between;font-size:10.5px;margin-bottom:3px;">
           <span style="font-weight:600;color:#C83E37;">Uang Keluar (Debit)</span>
-          <span style="font-family:monospace;font-weight:700;color:#C83E37;">${formatIDR(
+          <span style="font-family:'JetBrains Mono',monospace;font-weight:700;color:#C83E37;">${formatIDR(
             report.totalExpense
           )}</span>
         </div>
-        <div style="height:10px;background:#EFEFE9;border-radius:999px;overflow:hidden;">
+        <div style="height:8px;background:#EFEFE9;border-radius:999px;overflow:hidden;">
           <div style="height:100%;width:${expensePct}%;background:#C83E37;border-radius:999px;"></div>
         </div>
       </div>
     </div>
 
-    <div style="background:#F6F7F4;border-radius:12px;padding:10px 12px;border:1px solid rgba(20,25,22,0.06);">
-      <div style="display:flex;justify-content:space-between;align-items:center;font-size:10.5px;color:#5A655E;margin-bottom:4px;">
-        <span style="font-weight:700;color:#141916;">DIAGRAM AKTIVITAS HARIAN PERIODE</span>
+    <div style="background:#F6F7F4;border-radius:10px;padding:8px 10px;border:1px solid rgba(20,25,22,0.06);">
+      <div style="display:flex;justify-content:space-between;align-items:center;font-size:9.5px;color:#5A655E;margin-bottom:2px;">
+        <span style="font-weight:700;color:#141916;">RITME HARIAN</span>
         <span><strong style="color:#0D6E52;">&#9632;</strong> Masuk &nbsp; <strong style="color:#C83E37;">&#9632;</strong> Keluar</span>
       </div>
-      <svg width="100%" height="114" viewBox="0 0 368 114">
-        <line x1="10" y1="92" x2="358" y2="92" stroke="rgba(20,25,22,0.14)" stroke-width="1" />
+      <svg width="100%" height="100" viewBox="0 0 368 100">
+        <line x1="10" y1="80" x2="358" y2="80" stroke="rgba(20,25,22,0.14)" stroke-width="1" />
         ${barsSvg}
       </svg>
     </div>
@@ -654,10 +822,13 @@ export function generateReportHtmlDocument(
       ? "#B45309"
       : "#C83E37";
 
+  const nw = report.needsWantsSummary;
+  const ds = report.debtSummary;
+
   const insightsHtml = report.insights
     .map(
       (text) =>
-        `<li style="margin-bottom:5px;font-size:12px;color:#141916;">${escapeHtml(
+        `<li style="margin-bottom:4px;font-size:11px;color:#141916;line-height:1.45;">${escapeHtml(
           text
         )}</li>`
     )
@@ -665,138 +836,178 @@ export function generateReportHtmlDocument(
 
   const categoryRowsHtml =
     report.categoryBreakdown.length === 0
-      ? `<tr><td colspan="6" style="text-align:center;padding:16px;color:#5A655E;">Belum ada transaksi kategori pada periode ini.</td></tr>`
+      ? `<tr><td colspan="6" style="text-align:center;padding:14px;color:#5A655E;">Belum ada transaksi kategori pada periode ini.</td></tr>`
       : report.categoryBreakdown
           .map(
             (cat) => `<tr>
               <td style="font-weight:600;">
-                <span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${
+                <span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${
                   cat.color
-                };margin-right:6px;"></span>
-                ${escapeHtml(cat.categoryName)}
+                };margin-right:6px;"></span>${escapeHtml(cat.categoryName)}
               </td>
               <td>
-                <span style="font-size:11px;padding:2px 8px;border-radius:99px;background:${
+                <span class="pill" style="background:${
                   cat.type === "income" ? "#E6F4EF" : "#FEE2E2"
-                };color:${
-              cat.type === "income" ? "#0D6E52" : "#C83E37"
-            };font-weight:600;">
+                };color:${cat.type === "income" ? "#0D6E52" : "#C83E37"};">
                   ${cat.type === "income" ? "Pemasukan" : "Pengeluaran"}
                 </span>
               </td>
-              <td style="text-align:center;font-family:monospace;">${
-                cat.transactionCount
-              }x</td>
-              <td style="text-align:right;font-family:monospace;">${formatIDR(
-                cat.averageAmount
-              )}</td>
-              <td style="width:150px;">
+              <td class="num center">${cat.transactionCount}x</td>
+              <td class="num right">${formatIDR(cat.averageAmount)}</td>
+              <td style="width:130px;">
                 <div style="display:flex;align-items:center;gap:6px;">
-                  <div style="flex:1;height:7px;background:#EFEFE9;border-radius:99px;overflow:hidden;">
+                  <div style="flex:1;height:6px;background:#EFEFE9;border-radius:99px;overflow:hidden;">
                     <div style="height:100%;width:${Math.min(
                       100,
                       cat.percentage
                     )}%;background:${cat.color};border-radius:99px;"></div>
                   </div>
-                  <span style="font-family:monospace;font-size:11px;width:32px;text-align:right;">${
+                  <span class="num" style="font-size:10px;width:30px;text-align:right;font-weight:700;">${
                     cat.percentage
                   }%</span>
                 </div>
               </td>
-              <td style="text-align:right;font-family:monospace;font-weight:700;">${formatIDR(
-                cat.totalAmount
+              <td class="num right" style="font-weight:700;color:${
+                cat.type === "income" ? "#0D6E52" : "#141916"
+              };">${formatIDR(cat.totalAmount)}</td>
+            </tr>`
+          )
+          .join("");
+
+  const walletRowsHtml =
+    report.walletBreakdown.length === 0
+      ? `<tr><td colspan="6" style="text-align:center;padding:14px;color:#5A655E;">Belum ada kantong aktif.</td></tr>`
+      : report.walletBreakdown
+          .map(
+            (w) => `<tr>
+              <td style="font-weight:600;">${escapeHtml(w.walletName)}</td>
+              <td class="num right" style="color:#5A655E;">${formatIDR(
+                w.estimatedOpeningBalance
+              )}</td>
+              <td class="num right" style="color:#0D6E52;">+${formatIDR(
+                w.periodInflow
+              )}</td>
+              <td class="num right" style="color:#C83E37;">-${formatIDR(
+                w.periodOutflow
+              )}</td>
+              <td style="width:120px;">
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <div style="flex:1;height:6px;background:#EFEFE9;border-radius:99px;overflow:hidden;">
+                    <div style="height:100%;width:${Math.min(
+                      100,
+                      w.sharePercentage
+                    )}%;background:#0D6E52;border-radius:99px;"></div>
+                  </div>
+                  <span class="num" style="font-size:10px;width:30px;text-align:right;font-weight:700;">${
+                    w.sharePercentage
+                  }%</span>
+                </div>
+              </td>
+              <td class="num right" style="font-weight:700;">${formatIDR(
+                w.currentBalance
               )}</td>
             </tr>`
           )
           .join("");
 
-  const walletRowsHtml = report.walletBreakdown
-    .map(
-      (w) => `<tr>
-        <td style="font-weight:600;">${escapeHtml(w.walletName)}</td>
-        <td style="text-align:right;font-family:monospace;color:#5A655E;">${formatIDR(
-          w.estimatedOpeningBalance
-        )}</td>
-        <td style="text-align:right;font-family:monospace;color:#0D6E52;font-weight:600;">+${formatIDR(
-          w.periodInflow
-        )}</td>
-        <td style="text-align:right;font-family:monospace;color:#C83E37;font-weight:600;">-${formatIDR(
-          w.periodOutflow
-        )}</td>
-        <td style="width:140px;">
-          <div style="display:flex;align-items:center;gap:6px;">
-            <div style="flex:1;height:7px;background:#EFEFE9;border-radius:99px;overflow:hidden;">
-              <div style="height:100%;width:${Math.min(
-                100,
-                w.sharePercentage
-              )}%;background:#0D6E52;border-radius:99px;"></div>
-            </div>
-            <span style="font-family:monospace;font-size:11px;width:32px;text-align:right;">${
-              w.sharePercentage
-            }%</span>
-          </div>
-        </td>
-        <td style="text-align:right;font-family:monospace;font-weight:700;">${formatIDR(
-          w.currentBalance
-        )}</td>
-      </tr>`
-    )
-    .join("");
-
-  const mutationRowsHtml =
-    report.mutationRows.length === 0
-      ? `<tr><td colspan="9" style="text-align:center;padding:24px;color:#5A655E;">Tidak ada mutasi transaksi pada rentang waktu ini.</td></tr>`
-      : report.mutationRows
+  const debtRowsHtml =
+    ds.items.length === 0
+      ? `<tr><td colspan="8" style="text-align:center;padding:14px;color:#5A655E;">Tidak ada catatan utang atau piutang aktif maupun yang dilunasi pada periode ini.</td></tr>`
+      : ds.items
           .map(
-            (row) => `<tr>
-              <td style="text-align:center;font-family:monospace;color:#5A655E;">${
-                row.rowNumber
-              }</td>
-              <td style="font-family:monospace;white-space:nowrap;">${
-                row.date
-              }</td>
-              <td style="font-family:monospace;font-size:11px;color:#5A655E;">${
-                row.txCode
-              }</td>
-              <td style="font-weight:600;">
-                ${escapeHtml(row.description)}
+            (item) => `<tr>
+              <td class="num center">${item.rowNumber}</td>
+              <td>
+                <span class="pill" style="background:${
+                  item.type === "payable" ? "#FEE2E2" : "#E6F4EF"
+                };color:${item.type === "payable" ? "#C83E37" : "#0D6E52"};">
+                  ${escapeHtml(item.typeLabel)}
+                </span>
+              </td>
+              <td style="font-weight:600;">${escapeHtml(item.personName)}</td>
+              <td>
+                <div style="font-weight:600;color:#141916;">${escapeHtml(
+                  item.title
+                )}</div>
                 ${
-                  row.receiptCode
-                    ? `<div style="margin-top:3px;font-size:10.5px;font-weight:500;color:#0D6E52;">
-                        <span style="display:inline-block;background:#E6F4EF;padding:1px 6px;border-radius:4px;font-family:monospace;font-weight:700;">${escapeHtml(
-                          row.receiptCode
-                        )}</span>
-                        ${
-                          row.receiptNote
-                            ? ` <span style="color:#5A655E;">${escapeHtml(
-                                row.receiptNote
-                              )}</span>`
-                            : ""
-                        }
-                      </div>`
+                  item.note
+                    ? `<div style="font-size:9.5px;color:#5A655E;margin-top:2px;">${escapeHtml(
+                        item.note
+                      )}</div>`
                     : ""
                 }
               </td>
-              <td>${escapeHtml(row.categoryName)}</td>
-              <td>${escapeHtml(row.walletInfo)}</td>
-              <td>${escapeHtml(row.recordedBy)}</td>
-              <td style="text-align:right;font-family:monospace;font-weight:700;color:#0D6E52;">
-                ${row.creditIncome > 0 ? `+${formatIDR(row.creditIncome)}` : "-"}
-              </td>
-              <td style="text-align:right;font-family:monospace;font-weight:700;color:#C83E37;">
+              <td style="font-size:10px;color:${
+                item.dueStatusLabel.startsWith("Terlambat")
+                  ? "#C83E37"
+                  : "#5A655E"
+              };font-weight:${
+              item.dueStatusLabel.startsWith("Terlambat") ? "700" : "500"
+            };">${escapeHtml(item.dueStatusLabel)}</td>
+              <td class="num right">${formatIDR(item.totalAmount)}</td>
+              <td class="num right" style="color:#0D6E52;">${formatIDR(
+                item.paidAmount
+              )}</td>
+              <td class="num right" style="font-weight:700;color:${
+                item.status === "settled"
+                  ? "#0D6E52"
+                  : item.type === "payable"
+                  ? "#C83E37"
+                  : "#0D6E52"
+              };">
                 ${
-                  row.debitExpense > 0
-                    ? `-${formatIDR(row.debitExpense)}`
-                    : row.transferAmount > 0
-                    ? `Mutasi ${formatIDR(row.transferAmount)}`
-                    : "-"
+                  item.status === "settled"
+                    ? "Lunas"
+                    : formatIDR(item.remainingAmount)
                 }
               </td>
-              <td style="text-align:right;font-family:monospace;font-weight:700;color:${
-                row.runningNet >= 0 ? "#141916" : "#C83E37"
-              };">
-                ${formatIDR(row.runningNet)}
+            </tr>`
+          )
+          .join("");
+
+  const mutationRowsHtml =
+    report.mutationRows.length === 0
+      ? `<tr><td colspan="8" style="text-align:center;padding:16px;color:#5A655E;">Tidak ada catatan mutasi pada periode ini.</td></tr>`
+      : report.mutationRows
+          .map(
+            (row) => `<tr>
+              <td class="num center">${row.rowNumber}</td>
+              <td>
+                <div class="num" style="font-weight:600;color:#141916;">${row.date}</div>
+                <div class="num" style="font-size:9px;color:#768079;">${escapeHtml(
+                  row.txCode
+                )}</div>
               </td>
+              <td>
+                <div style="font-weight:600;color:#141916;">${escapeHtml(
+                  row.description
+                )}</div>
+                <div style="font-size:9.5px;color:#5A655E;margin-top:1px;">
+                  ${escapeHtml(row.categoryName)} · ${escapeHtml(row.recordedBy)}
+                  ${
+                    row.receiptCode
+                      ? ` · <span style="color:#0D6E52;font-weight:700;font-family:monospace;">[${escapeHtml(
+                          row.receiptCode
+                        )}]</span>`
+                      : ""
+                  }
+                </div>
+              </td>
+              <td style="font-size:10px;color:#141916;">${escapeHtml(
+                row.walletInfo
+              )}</td>
+              <td class="num right" style="color:#0D6E52;font-weight:600;">${
+                row.creditIncome > 0 ? `+${formatIDR(row.creditIncome)}` : "—"
+              }</td>
+              <td class="num right" style="color:#C83E37;font-weight:600;">${
+                row.debitExpense > 0 ? `-${formatIDR(row.debitExpense)}` : "—"
+              }</td>
+              <td class="num right" style="color:#2B5B84;">${
+                row.transferAmount > 0 ? formatIDR(row.transferAmount) : "—"
+              }</td>
+              <td class="num right" style="font-weight:700;color:${
+                row.runningNet >= 0 ? "#141916" : "#C83E37"
+              };">${formatIDR(row.runningNet)}</td>
             </tr>`
           )
           .join("");
@@ -805,156 +1016,267 @@ export function generateReportHtmlDocument(
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
-  <title>Laporan Keuangan SakuRuang - ${escapeHtml(
-    report.spaceName
-  )} (${escapeHtml(report.periodLabel)})</title>
+  <title>Laporan Keuangan SakuRuang - ${escapeHtml(report.spaceName)} (${report.startDate} s/d ${report.endDate})</title>
   <style>
-    * { box-sizing: border-box; }
+    @page {
+      size: A4 portrait;
+      margin: 12mm 11mm 14mm 11mm;
+    }
+    * {
+      box-sizing: border-box;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
     body {
       margin: 0;
-      padding: 28px 20px;
+      padding: 20px;
       background: #F6F7F4;
       color: #141916;
-      font-family: -apple-system, BlinkMacSystemFont, "Plus Jakarta Sans", "Segoe UI", sans-serif;
-      line-height: 1.48;
-      -webkit-print-color-adjust: exact;
-      print-color-adjust: exact;
+      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.45;
+      font-size: 11px;
     }
     .sheet {
-      max-width: 1060px;
+      max-width: 1000px;
       margin: 0 auto;
       background: #FFFFFF;
-      border-radius: 22px;
-      padding: 34px 36px;
-      border: 1px solid rgba(20, 25, 22, 0.1);
-      box-shadow: 0 12px 36px rgba(20, 25, 22, 0.05);
+      border-radius: 16px;
+      padding: 26px 28px;
+      border: 1px solid rgba(20, 25, 22, 0.08);
+      box-shadow: 0 10px 28px rgba(20, 25, 22, 0.05);
+    }
+    .num {
+      font-family: "JetBrains Mono", ui-monospace, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .right { text-align: right; }
+    .center { text-align: center; }
+    .pill {
+      display: inline-block;
+      font-size: 9.5px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 99px;
+      white-space: nowrap;
     }
     .masthead {
       display: flex;
       justify-content: space-between;
       align-items: flex-start;
-      gap: 20px;
-      border-bottom: 2.5px solid #0D6E52;
-      padding-bottom: 20px;
-      margin-bottom: 20px;
+      gap: 18px;
+      padding-bottom: 14px;
+      border-bottom: 2px solid #0D6E52;
+      margin-bottom: 16px;
     }
     .brand-badge {
       display: inline-block;
       background: #0D6E52;
       color: #FFFFFF;
-      font-size: 11px;
+      font-size: 9.5px;
       font-weight: 700;
-      letter-spacing: 0.1em;
-      padding: 4px 10px;
+      letter-spacing: 0.07em;
+      padding: 3px 9px;
       border-radius: 6px;
-      text-transform: uppercase;
+      margin-bottom: 6px;
     }
     .doc-title {
-      font-size: 22px;
+      font-size: 20px;
       font-weight: 800;
-      color: #141916;
-      margin: 8px 0 2px 0;
       letter-spacing: -0.02em;
+      margin: 0;
+      color: #141916;
     }
     .doc-sub {
-      font-size: 13px;
+      font-size: 11px;
       color: #5A655E;
+      margin-top: 3px;
     }
     .meta-table {
-      width: auto;
+      font-size: 10.5px;
       border-collapse: collapse;
-      font-size: 11.5px;
-      margin: 0;
+      min-width: 245px;
     }
-    .meta-table td {
-      padding: 3px 8px;
-      border: none;
-    }
-    .meta-label {
-      color: #5A655E;
-      text-align: right;
-      font-weight: 500;
-    }
-    .meta-val {
-      color: #141916;
-      font-weight: 700;
-      font-family: "JetBrains Mono", monospace;
-    }
+    .meta-table td { padding: 2px 4px; }
+    .meta-label { color: #5A655E; text-align: right; }
+    .meta-val { color: #141916; font-weight: 700; font-family: "JetBrains Mono", monospace; }
     .kpi-grid {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
-      gap: 12px;
-      margin-bottom: 20px;
+      gap: 10px;
+      margin-bottom: 16px;
     }
     .kpi-card {
       background: #F6F7F4;
-      border-radius: 14px;
-      padding: 14px 16px;
+      border-radius: 12px;
+      padding: 11px 13px;
       border: 1px solid rgba(20, 25, 22, 0.08);
+      break-inside: avoid;
+      page-break-inside: avoid;
     }
     .kpi-label {
-      font-size: 10.5px;
+      font-size: 9.5px;
       font-weight: 700;
       color: #5A655E;
       text-transform: uppercase;
-      letter-spacing: 0.06em;
+      letter-spacing: 0.05em;
     }
     .kpi-val {
       font-family: "JetBrains Mono", monospace;
-      font-size: 18px;
+      font-variant-numeric: tabular-nums;
+      font-size: 14.5px;
       font-weight: 800;
-      margin-top: 5px;
+      margin-top: 4px;
+      white-space: nowrap;
     }
     .kpi-foot {
-      font-size: 11px;
+      font-size: 10px;
       color: #5A655E;
       margin-top: 3px;
     }
     .viz-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 16px;
-      margin-bottom: 20px;
+      gap: 14px;
+      margin-bottom: 16px;
     }
     .panel {
       background: #FFFFFF;
       border: 1px solid rgba(20, 25, 22, 0.1);
-      border-radius: 16px;
-      padding: 16px 18px;
+      border-radius: 12px;
+      padding: 13px 15px;
+      break-inside: avoid;
+      page-break-inside: avoid;
     }
     .panel-title {
-      font-size: 13px;
+      font-size: 11.5px;
       font-weight: 800;
       color: #141916;
-      margin: 0 0 4px 0;
+      margin: 0 0 2px 0;
       text-transform: uppercase;
       letter-spacing: 0.04em;
     }
     .panel-sub {
-      font-size: 11.5px;
+      font-size: 10px;
       color: #5A655E;
-      margin: 0 0 12px 0;
+      margin: 0 0 10px 0;
+    }
+    .analysis-box {
+      background: #F6F7F4;
+      border-left: 3.5px solid #0D6E52;
+      border-radius: 10px;
+      padding: 11px 15px;
+      margin-bottom: 18px;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .nw-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .nw-card {
+      background: #F6F7F4;
+      border: 1px solid rgba(20, 25, 22, 0.08);
+      border-radius: 10px;
+      padding: 10px 12px;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .debt-kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .debt-kpi {
+      border-radius: 10px;
+      padding: 9px 12px;
+      border: 1px solid rgba(20, 25, 22, 0.08);
+      background: #F6F7F4;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .section-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      margin: 20px 0 8px 0;
+      padding-bottom: 5px;
+      border-bottom: 1.5px solid rgba(20, 25, 22, 0.12);
+      break-after: avoid;
+      page-break-after: avoid;
+    }
+    .section-head h2 {
+      font-size: 12.5px;
+      font-weight: 800;
+      margin: 0;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #0D6E52;
+    }
+    .section-head span {
+      font-size: 10px;
+      color: #5A655E;
+      text-align: right;
+    }
+    table.data-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 10.5px;
+      margin-bottom: 14px;
+    }
+    table.data-table thead { display: table-header-group; }
+    table.data-table tfoot { display: table-row-group; }
+    table.data-table tr {
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    table.data-table th {
+      background: #0A4D3C;
+      color: #FFFFFF;
+      text-align: left;
+      padding: 7px 8px;
+      font-weight: 700;
+      font-size: 10px;
+      letter-spacing: 0.02em;
+    }
+    table.data-table td {
+      padding: 6.5px 8px;
+      border-bottom: 1px solid rgba(20, 25, 22, 0.08);
+      vertical-align: middle;
+    }
+    table.data-table tbody tr:nth-child(even) td {
+      background: #FAFBF9;
+    }
+    table.data-table tfoot td {
+      background: #EFEFE9 !important;
+      font-weight: 800;
+      border-top: 2px solid #0D6E52;
+      padding: 8px;
     }
     .receipt-section {
       page-break-before: always;
-      margin-top: 28px;
+      margin-top: 12px;
     }
     .receipt-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
-      gap: 14px;
-      margin-top: 12px;
+      gap: 12px;
+      margin-top: 10px;
     }
     .receipt-card {
       border: 1px solid rgba(20, 25, 22, 0.12);
-      border-radius: 12px;
-      padding: 12px;
+      border-radius: 10px;
+      padding: 10px;
       background: #FFFFFF;
       break-inside: avoid;
       page-break-inside: avoid;
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 7px;
     }
     .receipt-card-head {
       display: flex;
@@ -962,17 +1284,17 @@ export function generateReportHtmlDocument(
       align-items: flex-start;
       gap: 8px;
       border-bottom: 1px solid rgba(20, 25, 22, 0.08);
-      padding-bottom: 8px;
+      padding-bottom: 6px;
     }
     .receipt-code-tag {
       display: inline-block;
       background: #E6F4EF;
       color: #0D6E52;
       font-family: "JetBrains Mono", monospace;
-      font-size: 10.5px;
+      font-size: 9.5px;
       font-weight: 700;
-      padding: 2px 7px;
-      border-radius: 5px;
+      padding: 2px 6px;
+      border-radius: 4px;
     }
     .receipt-img-wrap {
       background: #F6F7F4;
@@ -982,105 +1304,52 @@ export function generateReportHtmlDocument(
       display: flex;
       align-items: center;
       justify-content: center;
-      min-height: 180px;
+      min-height: 150px;
     }
     .receipt-img-wrap img {
       max-width: 100%;
-      max-height: 290px;
+      max-height: 250px;
       object-fit: contain;
-      border-radius: 6px;
+      border-radius: 5px;
       display: block;
     }
     .receipt-note-box {
-      font-size: 11px;
+      font-size: 10px;
       color: #141916;
       background: #F6F7F4;
       border-radius: 6px;
-      padding: 6px 8px;
-    }
-    .analysis-box {
-      background: #F6F7F4;
-      border-left: 4px solid #0D6E52;
-      border-radius: 12px;
-      padding: 14px 18px;
-      margin-bottom: 24px;
-    }
-    .section-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      margin: 26px 0 10px 0;
-      padding-bottom: 6px;
-      border-bottom: 1.5px solid rgba(20, 25, 22, 0.12);
-    }
-    .section-head h2 {
-      font-size: 14px;
-      font-weight: 800;
-      margin: 0;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: #0D6E52;
-    }
-    .section-head span {
-      font-size: 11.5px;
-      color: #5A655E;
-    }
-    table.data-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 11.5px;
-      margin-bottom: 18px;
-    }
-    table.data-table th {
-      background: #0A4D3C;
-      color: #FFFFFF;
-      text-align: left;
-      padding: 9px 10px;
-      font-weight: 700;
-      font-size: 11px;
-      letter-spacing: 0.03em;
-    }
-    table.data-table td {
-      padding: 8px 10px;
-      border-bottom: 1px solid rgba(20, 25, 22, 0.08);
-      vertical-align: middle;
-    }
-    table.data-table tr:nth-child(even) td {
-      background: #FAFBF9;
-    }
-    table.data-table tfoot td {
-      background: #EFEFE9 !important;
-      font-weight: 800;
-      border-top: 2px solid #0D6E52;
-      padding: 10px;
+      padding: 5px 8px;
     }
     .footer-sign {
-      margin-top: 28px;
-      padding-top: 14px;
-      border-top: 1px dashed rgba(20, 25, 22, 0.16);
+      margin-top: 20px;
+      padding-top: 10px;
+      border-top: 1px dashed rgba(20, 25, 22, 0.18);
       display: flex;
       justify-content: space-between;
-      font-size: 11px;
+      gap: 12px;
+      font-size: 10px;
       color: #5A655E;
+      break-inside: avoid;
+      page-break-inside: avoid;
     }
     @media print {
       body { background: #FFFFFF; padding: 0; }
-      .sheet { border: none; box-shadow: none; padding: 12px; max-width: 100%; }
+      .sheet { border: none; box-shadow: none; padding: 0; max-width: 100%; border-radius: 0; }
     }
   </style>
 </head>
 <body>
   <div class="sheet">
-    <!-- KOP LAPORAN / MASTHEAD -->
+    <!-- KOP LAPORAN -->
     <div class="masthead">
       <div>
-        <span class="brand-badge">SAKURUANG · LAPORAN EKSEKUTIF & MUTASI</span>
+        <span class="brand-badge">SAKURUANG · LAPORAN KEUANGAN &amp; MUTASI</span>
         <h1 class="doc-title">${escapeHtml(report.spaceName)} (${escapeHtml(
     report.spaceTypeLabel
   )})</h1>
-        <div class="doc-sub">Periode Laporan: <strong>${escapeHtml(
+        <div class="doc-sub">Periode: <strong>${escapeHtml(
           report.periodLabel
-        )}</strong> (${report.totalDays} Hari Kalender)</div>
+        )}</strong> · ${report.totalDays} Hari Kalender</div>
       </div>
 
       <table class="meta-table">
@@ -1089,33 +1358,33 @@ export function generateReportHtmlDocument(
           <td class="meta-val">${escapeHtml(report.reportId)}</td>
         </tr>
         <tr>
-          <td class="meta-label">Nama Akun:</td>
-          <td class="meta-val">${escapeHtml(report.accountName)} (${escapeHtml(
-    report.accountEmail
-  )})</td>
+          <td class="meta-label">Akun:</td>
+          <td class="meta-val">${escapeHtml(report.accountName)}${
+    report.accountEmail ? ` (${escapeHtml(report.accountEmail)})` : ""
+  }</td>
         </tr>
         <tr>
-          <td class="meta-label">Rentang Tanggal:</td>
+          <td class="meta-label">Rentang:</td>
           <td class="meta-val">${report.startDate} s/d ${report.endDate}</td>
         </tr>
         <tr>
-          <td class="meta-label">Dicetak Pada:</td>
+          <td class="meta-label">Dicetak:</td>
           <td class="meta-val">${escapeHtml(report.generatedTimestamp)}</td>
         </tr>
       </table>
     </div>
 
-    <!-- 4 KARTU INDIKATOR UTAMA -->
+    <!-- 4 KARTU KPI UTAMA -->
     <div class="kpi-grid">
       <div class="kpi-card">
-        <div class="kpi-label">Total Uang Masuk (Kredit)</div>
+        <div class="kpi-label">Uang Masuk (Kredit)</div>
         <div class="kpi-val" style="color:#0D6E52;">+${formatIDR(
           report.totalIncome
         )}</div>
         <div class="kpi-foot">Pemasukan periode berjalan</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">Total Uang Keluar (Debit)</div>
+        <div class="kpi-label">Uang Keluar (Debit)</div>
         <div class="kpi-val" style="color:#C83E37;">-${formatIDR(
           report.totalExpense
         )}</div>
@@ -1124,7 +1393,7 @@ export function generateReportHtmlDocument(
         )} / hari</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">Arus Kas Bersih (Net)</div>
+        <div class="kpi-label">Arus Kas Bersih</div>
         <div class="kpi-val" style="color:${
           report.netCashflow >= 0 ? "#141916" : "#C83E37"
         };">${formatIDR(report.netCashflow)}</div>
@@ -1133,122 +1402,246 @@ export function generateReportHtmlDocument(
         )}</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">Rasio Tabungan & Status</div>
+        <div class="kpi-label">Rasio Tabungan</div>
         <div class="kpi-val" style="color:#0D6E52;">${report.savingsRate}%</div>
         <div class="kpi-foot">
-          <span style="background:${toneBadgeBg};color:${toneBadgeColor};padding:1px 7px;border-radius:99px;font-weight:700;font-size:10.5px;">
+          <span class="pill" style="background:${toneBadgeBg};color:${toneBadgeColor};">
             ${escapeHtml(report.healthStatus.label)}
           </span>
         </div>
       </div>
     </div>
 
-    <!-- BAGIAN ATAS: VISUALISASI DIAGRAM (2 PANEL GRAFIK SVG) -->
+    <!-- VISUALISASI 2 PANEL -->
     <div class="viz-grid">
       <div class="panel">
-        <h3 class="panel-title">Visualisasi Arus Kas & Tren Harian</h3>
-        <p class="panel-sub">Perbandingan kredit vs debit serta grafik ritme transaksi harian</p>
+        <h3 class="panel-title">Arus Kas &amp; Tren Harian</h3>
+        <p class="panel-sub">Perbandingan kredit vs debit serta ritme mutasi harian</p>
         ${cashflowChartHtml}
       </div>
 
       <div class="panel">
-        <h3 class="panel-title">Diagram Komposisi Pengeluaran Kategori</h3>
-        <p class="panel-sub">Proporsi serapan pengeluaran terbesar beserta persentase</p>
+        <h3 class="panel-title">Komposisi Kategori Pengeluaran</h3>
+        <p class="panel-sub">Distribusi pengeluaran terbesar pada periode ini</p>
         ${donutSvgHtml}
       </div>
     </div>
 
-    <!-- KOTAK ANALISIS EKSEKUTIF LENGKAP -->
+    <!-- RINGKASAN ANALISIS -->
     <div class="analysis-box">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-        <strong style="font-size:12.5px;color:#0D6E52;text-transform:uppercase;letter-spacing:0.04em;">
-          Ringkasan Analisis Keuangan (${escapeHtml(report.healthStatus.label)})
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;gap:10px;">
+        <strong style="font-size:11.5px;color:#0D6E52;text-transform:uppercase;letter-spacing:0.04em;">
+          Ringkasan Analisis (${escapeHtml(report.healthStatus.label)})
         </strong>
-        <span style="font-size:11px;color:#5A655E;">Rata-rata per transaksi keluar: <strong>${formatIDR(
+        <span style="font-size:10px;color:#5A655E;">Rata-rata transaksi keluar: <strong class="num">${formatIDR(
           report.avgTransactionExpense
         )}</strong></span>
       </div>
-      <p style="margin:0 0 8px 0;font-size:12px;color:#5A655E;">${escapeHtml(
+      <p style="margin:0 0 6px 0;font-size:11px;color:#5A655E;">${escapeHtml(
         report.healthStatus.summary
       )}</p>
-      <ul style="margin:0;padding-left:18px;">
-        ${insightsHtml}
-      </ul>
+      <ul style="margin:0;padding-left:16px;">${insightsHtml}</ul>
     </div>
 
-    <!-- BAGIAN 1: TABEL ANALISIS KATEGORI & VISUAL BAR -->
+    <!-- BAGIAN 1: KEBUTUHAN VS KEINGINAN (50/30/20) -->
     <div class="section-head">
-      <h2>1. Analisis Rincian Kategori & Proporsi Visual</h2>
-      <span>Diurutkan dari nominal terbesar pada periode laporan</span>
+      <h2>1. Pemetaan Kebutuhan vs Keinginan (Acuan 50 / 30 / 20)</h2>
+      <span>${
+        nw.hasIncomeBase
+          ? "Persentase diukur terhadap pemasukan periode"
+          : "Persentase diukur terhadap total pengeluaran periode"
+      }</span>
+    </div>
+    <div class="nw-grid">
+      <div class="nw-card">
+        <div style="display:flex;justify-content:space-between;font-size:10.5px;margin-bottom:5px;">
+          <strong style="color:#0D6E52;">Kebutuhan (Target ≤50%)</strong>
+          <strong class="num" style="color:#0D6E52;">${
+            nw.hasIncomeBase ? nw.needsPctOfIncome : nw.needsShareOfExpense
+          }%</strong>
+        </div>
+        <div class="num" style="font-size:14px;font-weight:800;color:#141916;margin-bottom:5px;">${formatIDR(
+          nw.needsAmount
+        )}</div>
+        <div style="height:6px;background:#E5E8E2;border-radius:99px;overflow:hidden;">
+          <div style="height:100%;width:${Math.min(
+            100,
+            nw.hasIncomeBase ? nw.needsPctOfIncome : nw.needsShareOfExpense
+          )}%;background:#0D6E52;border-radius:99px;"></div>
+        </div>
+        <div style="font-size:9.5px;color:#5A655E;margin-top:4px;">${
+          nw.needsCount
+        } pos · ${nw.needsShareOfExpense}% dari total keluar</div>
+      </div>
+
+      <div class="nw-card">
+        <div style="display:flex;justify-content:space-between;font-size:10.5px;margin-bottom:5px;">
+          <strong style="color:#9C5C0E;">Keinginan (Target ≤30%)</strong>
+          <strong class="num" style="color:${
+            nw.hasIncomeBase && nw.wantsPctOfIncome > 30 ? "#C83E37" : "#9C5C0E"
+          };">${
+    nw.hasIncomeBase ? nw.wantsPctOfIncome : nw.wantsShareOfExpense
+  }%</strong>
+        </div>
+        <div class="num" style="font-size:14px;font-weight:800;color:#141916;margin-bottom:5px;">${formatIDR(
+          nw.wantsAmount
+        )}</div>
+        <div style="height:6px;background:#E5E8E2;border-radius:99px;overflow:hidden;">
+          <div style="height:100%;width:${Math.min(
+            100,
+            nw.hasIncomeBase ? nw.wantsPctOfIncome : nw.wantsShareOfExpense
+          )}%;background:${
+    nw.hasIncomeBase && nw.wantsPctOfIncome > 30 ? "#C83E37" : "#C4781A"
+  };border-radius:99px;"></div>
+        </div>
+        <div style="font-size:9.5px;color:#5A655E;margin-top:4px;">${
+          nw.wantsCount
+        } pos · ${nw.wantsShareOfExpense}% dari total keluar</div>
+      </div>
+
+      <div class="nw-card" style="background:#E6F4EF;border-color:rgba(13,110,82,0.2);">
+        <div style="display:flex;justify-content:space-between;font-size:10.5px;margin-bottom:5px;">
+          <strong style="color:#0D6E52;">Tabungan / Sisa (≥20%)</strong>
+          <strong class="num" style="color:#0D6E52;">${
+            nw.hasIncomeBase ? `${nw.savingsPctOfIncome}%` : "—"
+          }</strong>
+        </div>
+        <div class="num" style="font-size:14px;font-weight:800;color:#0D6E52;margin-bottom:5px;">${formatIDR(
+          Math.max(0, report.netCashflow)
+        )}</div>
+        <div style="height:6px;background:rgba(255,255,255,0.85);border-radius:99px;overflow:hidden;">
+          <div style="height:100%;width:${Math.min(
+            100,
+            nw.hasIncomeBase ? nw.savingsPctOfIncome : 0
+          )}%;background:#0D6E52;border-radius:99px;"></div>
+        </div>
+        <div style="font-size:9.5px;color:#0D6E52;margin-top:4px;">${
+          nw.hasIncomeBase
+            ? nw.savingsPctOfIncome >= 20
+              ? "Mencapai target tabungan sehat"
+              : "Di bawah acuan tabungan 20%"
+            : "Belum ada pemasukan di periode ini"
+        }</div>
+      </div>
+    </div>
+
+    <!-- BAGIAN 2: RINCIAN KATEGORI -->
+    <div class="section-head">
+      <h2>2. Rincian Kategori &amp; Proporsi Visual</h2>
+      <span>Diurutkan dari nominal terbesar</span>
     </div>
     <table class="data-table">
       <thead>
         <tr>
           <th>Nama Kategori</th>
-          <th>Jenis Arus</th>
-          <th style="text-align:center;">Frekuensi</th>
-          <th style="text-align:right;">Rata-Rata / Transaksi</th>
-          <th>Diagram Proporsi</th>
-          <th style="text-align:right;">Total Nominal</th>
+          <th style="width:92px;">Jenis</th>
+          <th class="center" style="width:62px;">Frek.</th>
+          <th class="right" style="width:110px;">Rata-Rata</th>
+          <th style="width:130px;">Proporsi</th>
+          <th class="right" style="width:118px;">Total Nominal</th>
         </tr>
       </thead>
       <tbody>${categoryRowsHtml}</tbody>
     </table>
 
-    <!-- BAGIAN 2: TABEL POSISI SALDO & MUTASI KANTONG -->
+    <!-- BAGIAN 3: POSISI KANTONG / DOMPET -->
     <div class="section-head">
-      <h2>2. Posisi Saldo & Mutasi per Kantong / Dompet</h2>
-      <span>Perbandingan estimasi saldo awal, mutasi masuk/keluar, dan saldo akhir aktual</span>
+      <h2>3. Posisi Saldo &amp; Mutasi per Kantong / Dompet</h2>
+      <span>Estimasi saldo awal, mutasi periode, dan saldo akhir aktual</span>
     </div>
     <table class="data-table">
       <thead>
         <tr>
-          <th>Nama Kantong / Dompet</th>
-          <th style="text-align:right;">Estimasi Saldo Awal</th>
-          <th style="text-align:right;">Total Masuk (+)</th>
-          <th style="text-align:right;">Total Keluar (-)</th>
-          <th>Porsi Dana Aktif</th>
-          <th style="text-align:right;">Saldo Akhir Aktual</th>
+          <th>Nama Kantong</th>
+          <th class="right" style="width:112px;">Est. Saldo Awal</th>
+          <th class="right" style="width:108px;">Masuk (+)</th>
+          <th class="right" style="width:108px;">Keluar (-)</th>
+          <th style="width:120px;">Porsi Dana</th>
+          <th class="right" style="width:118px;">Saldo Akhir</th>
         </tr>
       </thead>
       <tbody>${walletRowsHtml}</tbody>
     </table>
 
-    <!-- BAGIAN 3: TABEL MUTASI UANG MASUK & KELUAR LENGKAP -->
+    <!-- BAGIAN 4: REKAP UTANG & PIUTANG -->
     <div class="section-head">
-      <h2>3. Rincian Mutasi Uang Masuk & Keluar (${
-        report.mutationRows.length
-      } Transaksi)</h2>
-      <span>Urutan kronologis lengkap dengan kolom Kredit (Masuk), Debit (Keluar), dan Akumulasi Kas</span>
+      <h2>4. Rekap Utang &amp; Piutang (${ds.items.length} Catatan)</h2>
+      <span>Seluruh tanggungan belum lunas + pelunasan pada periode ini</span>
+    </div>
+    <div class="debt-kpi-grid">
+      <div class="debt-kpi" style="background:#FEF2F2;border-color:rgba(200,62,55,0.2);">
+        <div style="font-size:9.5px;font-weight:700;color:#9B2C26;text-transform:uppercase;">Sisa Utang Saya</div>
+        <div class="num" style="font-size:14px;font-weight:800;color:#C83E37;margin-top:3px;">${formatIDR(
+          ds.totalPayableOutstanding
+        )}</div>
+      </div>
+      <div class="debt-kpi" style="background:#E6F4EF;border-color:rgba(13,110,82,0.2);">
+        <div style="font-size:9.5px;font-weight:700;color:#0D6E52;text-transform:uppercase;">Sisa Piutang (Ditagih)</div>
+        <div class="num" style="font-size:14px;font-weight:800;color:#0D6E52;margin-top:3px;">${formatIDR(
+          ds.totalReceivableOutstanding
+        )}</div>
+      </div>
+      <div class="debt-kpi">
+        <div style="font-size:9.5px;font-weight:700;color:#5A655E;text-transform:uppercase;">Posisi Bersih (Piutang − Utang)</div>
+        <div class="num" style="font-size:14px;font-weight:800;color:${
+          ds.netDebtPosition >= 0 ? "#0D6E52" : "#C83E37"
+        };margin-top:3px;">${ds.netDebtPosition >= 0 ? "+" : "-"}${formatIDR(
+    Math.abs(ds.netDebtPosition)
+  )}</div>
+      </div>
     </div>
     <table class="data-table">
       <thead>
         <tr>
-          <th style="text-align:center;width:36px;">No</th>
-          <th style="width:88px;">Tanggal</th>
-          <th style="width:108px;">Kode Mutasi</th>
-          <th>Uraian / Catatan Transaksi</th>
-          <th>Kategori</th>
-          <th>Kantong / Dompet</th>
-          <th>Dicatat Oleh</th>
-          <th style="text-align:right;">Uang Masuk (Kredit)</th>
-          <th style="text-align:right;">Uang Keluar (Debit)</th>
-          <th style="text-align:right;">Akumulasi Kas</th>
+          <th class="center" style="width:28px;">No</th>
+          <th style="width:76px;">Jenis</th>
+          <th style="width:105px;">Pihak</th>
+          <th>Keperluan / Catatan</th>
+          <th style="width:98px;">Jatuh Tempo</th>
+          <th class="right" style="width:95px;">Total</th>
+          <th class="right" style="width:90px;">Terbayar</th>
+          <th class="right" style="width:95px;">Sisa / Status</th>
+        </tr>
+      </thead>
+      <tbody>${debtRowsHtml}</tbody>
+    </table>
+
+    <!-- BAGIAN 5: BUKU MUTASI LENGKAP -->
+    <div class="section-head">
+      <h2>5. Buku Mutasi Uang Masuk &amp; Keluar (${
+        report.mutationRows.length
+      } Transaksi)</h2>
+      <span>Kronologis lengkap dengan kolom Kredit, Debit, Transfer, dan Akumulasi Kas</span>
+    </div>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th class="center" style="width:28px;">No</th>
+          <th style="width:90px;">Tanggal &amp; Kode</th>
+          <th>Uraian, Kategori &amp; Pencatat</th>
+          <th style="width:115px;">Kantong</th>
+          <th class="right" style="width:95px;">Masuk (+)</th>
+          <th class="right" style="width:95px;">Keluar (-)</th>
+          <th class="right" style="width:86px;">Transfer</th>
+          <th class="right" style="width:98px;">Akumulasi</th>
         </tr>
       </thead>
       <tbody>${mutationRowsHtml}</tbody>
       <tfoot>
         <tr>
-          <td colspan="7" style="text-align:right;">TOTAL MUTASI PERIODE (${
+          <td colspan="4" class="right">TOTAL MUTASI PERIODE (${
             report.startDate
           } s/d ${report.endDate})</td>
-          <td style="text-align:right;font-family:monospace;color:#0D6E52;">+${formatIDR(
+          <td class="num right" style="color:#0D6E52;">+${formatIDR(
             report.totalIncome
           )}</td>
-          <td style="text-align:right;font-family:monospace;color:#C83E37;">-${formatIDR(
+          <td class="num right" style="color:#C83E37;">-${formatIDR(
             report.totalExpense
           )}</td>
-          <td style="text-align:right;font-family:monospace;color:${
+          <td class="num right" style="color:#2B5B84;">${formatIDR(
+            report.totalTransfer
+          )}</td>
+          <td class="num right" style="color:${
             report.netCashflow >= 0 ? "#0D6E52" : "#C83E37"
           };">${formatIDR(report.netCashflow)}</td>
         </tr>
@@ -1259,10 +1652,10 @@ export function generateReportHtmlDocument(
       includeReceipts && report.receiptAttachments.length > 0
         ? `<div class="receipt-section">
             <div class="section-head">
-              <h2>4. Lampiran Bukti & Foto Nota (${
+              <h2>6. Lampiran Bukti &amp; Foto Nota (${
                 report.receiptAttachments.length
               } Nota)</h2>
-              <span>Dokumentasi foto nota transaksi sesuai kode referensi pada tabel mutasi</span>
+              <span>Dokumentasi foto nota sesuai kode referensi pada buku mutasi</span>
             </div>
             <div class="receipt-grid">
               ${report.receiptAttachments
@@ -1288,18 +1681,18 @@ export function generateReportHtmlDocument(
                         <span class="receipt-code-tag">${escapeHtml(
                           att.receiptCode
                         )}</span>
-                        <div style="font-size:12.5px;font-weight:700;color:#141916;margin-top:4px;">${escapeHtml(
+                        <div style="font-size:11.5px;font-weight:700;color:#141916;margin-top:3px;">${escapeHtml(
                           att.description
                         )}</div>
-                        <div style="font-size:10.5px;color:#5A655E;margin-top:2px;">${escapeHtml(
+                        <div style="font-size:9.5px;color:#5A655E;margin-top:1px;">${escapeHtml(
                           formatDateID(att.date)
                         )} · ${escapeHtml(att.categoryName)} · ${escapeHtml(
                     att.walletName
                   )}</div>
                       </div>
                       <div style="text-align:right;white-space:nowrap;">
-                        <div style="font-family:monospace;font-size:12.5px;font-weight:700;color:${amtColor};">${amtText}</div>
-                        <div style="font-family:monospace;font-size:10px;color:#5A655E;">${escapeHtml(
+                        <div class="num" style="font-size:11.5px;font-weight:700;color:${amtColor};">${amtText}</div>
+                        <div class="num" style="font-size:9px;color:#5A655E;">${escapeHtml(
                           att.txCode
                         )}</div>
                       </div>
@@ -1310,7 +1703,7 @@ export function generateReportHtmlDocument(
                           ? `<img src="${escapeHtml(src)}" alt="${escapeHtml(
                               att.receiptNote || att.description
                             )}" />`
-                          : `<span style="font-size:11px;color:#5A655E;">Foto nota tidak tersedia (${escapeHtml(
+                          : `<span style="font-size:10px;color:#5A655E;">Foto nota tidak tersedia (${escapeHtml(
                               att.archiveFilename
                             )})</span>`
                       }
@@ -1331,10 +1724,10 @@ export function generateReportHtmlDocument(
     }
 
     <div class="footer-sign">
-      <div>Dokumen dihasilkan otomatis oleh sistem <strong>SakuRuang</strong> · Akun: ${escapeHtml(
+      <div>Dokumen dihasilkan otomatis oleh <strong>SakuRuang</strong> · Akun: ${escapeHtml(
         report.accountName
       )}</div>
-      <div>No. Ref: ${escapeHtml(report.reportId)} · Dicetak: ${escapeHtml(
+      <div class="num">Ref: ${escapeHtml(report.reportId)} · ${escapeHtml(
     report.generatedTimestamp
   )}</div>
     </div>
@@ -1344,25 +1737,26 @@ export function generateReportHtmlDocument(
 }
 
 /**
- * Generates a formatted Microsoft Excel (.xls) workbook with visual bars,
- * styled headers, account metadata, timestamp, executive analysis, and credit/debit mutation table.
+ * Generates a neatly structured Microsoft Excel (.xls) workbook synchronized
+ * with all sections in the PDF report (Cashflow, 50/30/20, Categories, Wallets, Debts, Mutations).
  */
 export function generateReportExcelContent(
   report: FinancialReportPayload
 ): string {
+  const nw = report.needsWantsSummary;
+  const ds = report.debtSummary;
+
   const mutationRows =
     report.mutationRows.length === 0
-      ? `<tr><td colspan="10" style="border:1px solid #D0D5DD;padding:12px;text-align:center;">Tidak ada mutasi pada periode ini</td></tr>`
+      ? `<tr><td colspan="10" style="border:1px solid #D0D5DD;padding:10px;text-align:center;">Tidak ada mutasi pada periode ini</td></tr>`
       : report.mutationRows
           .map(
             (row) => `<tr>
-              <td style="border:1px solid #D0D5DD;padding:6px;text-align:center;">${
-                row.rowNumber
-              }</td>
-              <td style="border:1px solid #D0D5DD;padding:6px;">${row.date}</td>
-              <td style="border:1px solid #D0D5DD;padding:6px;font-family:Consolas,monospace;">${
+              <td style="border:1px solid #D0D5DD;padding:6px;text-align:center;">${row.rowNumber}</td>
+              <td style="border:1px solid #D0D5DD;padding:6px;white-space:nowrap;">${row.date}</td>
+              <td style="border:1px solid #D0D5DD;padding:6px;font-family:Consolas,monospace;white-space:nowrap;">${escapeHtml(
                 row.txCode
-              }</td>
+              )}</td>
               <td style="border:1px solid #D0D5DD;padding:6px;font-weight:bold;">${escapeHtml(
                 row.description
               )}${
@@ -1390,6 +1784,45 @@ export function generateReportExcelContent(
               <td style="border:1px solid #D0D5DD;padding:6px;text-align:right;font-weight:bold;mso-number-format:'\\#\\,\\#\\#0';">${
                 row.runningNet
               }</td>
+            </tr>`
+          )
+          .join("");
+
+  const debtRows =
+    ds.items.length === 0
+      ? `<tr><td colspan="10" style="border:1px solid #D0D5DD;padding:8px;text-align:center;">Tidak ada catatan utang atau piutang aktif maupun yang dilunasi pada periode ini</td></tr>`
+      : ds.items
+          .map(
+            (item) => `<tr>
+              <td style="border:1px solid #D0D5DD;padding:6px;text-align:center;">${item.rowNumber}</td>
+              <td style="border:1px solid #D0D5DD;padding:6px;font-weight:bold;color:${
+                item.type === "payable" ? "#C83E37" : "#0D6E52"
+              };">${escapeHtml(item.typeLabel)}</td>
+              <td style="border:1px solid #D0D5DD;padding:6px;font-weight:bold;">${escapeHtml(
+                item.personName
+              )}</td>
+              <td colspan="2" style="border:1px solid #D0D5DD;padding:6px;">${escapeHtml(
+                item.title
+              )}${item.note ? ` (${escapeHtml(item.note)})` : ""}</td>
+              <td style="border:1px solid #D0D5DD;padding:6px;">${escapeHtml(
+                item.dueStatusLabel
+              )}</td>
+              <td style="border:1px solid #D0D5DD;padding:6px;">${escapeHtml(
+                item.statusLabel
+              )}</td>
+              <td style="border:1px solid #D0D5DD;padding:6px;text-align:right;mso-number-format:'\\#\\,\\#\\#0';">${
+                item.totalAmount
+              }</td>
+              <td style="border:1px solid #D0D5DD;padding:6px;text-align:right;color:#0D6E52;mso-number-format:'\\#\\,\\#\\#0';">${
+                item.paidAmount
+              }</td>
+              <td style="border:1px solid #D0D5DD;padding:6px;text-align:right;font-weight:bold;color:${
+                item.status === "settled"
+                  ? "#0D6E52"
+                  : item.type === "payable"
+                  ? "#C83E37"
+                  : "#0D6E52"
+              };mso-number-format:'\\#\\,\\#\\#0';">${item.remainingAmount}</td>
             </tr>`
           )
           .join("");
@@ -1422,18 +1855,30 @@ export function generateReportExcelContent(
   </xml>
   <![endif]-->
 </head>
-<body style="font-family:Calibri,Arial,sans-serif;font-size:11pt;color:#141916;">
+<body style="font-family:Calibri,Arial,sans-serif;font-size:10.5pt;color:#141916;">
   <table style="border-collapse:collapse;width:100%;">
+    <colgroup>
+      <col style="width:42px;" />
+      <col style="width:98px;" />
+      <col style="width:125px;" />
+      <col style="width:240px;" />
+      <col style="width:140px;" />
+      <col style="width:155px;" />
+      <col style="width:120px;" />
+      <col style="width:120px;" />
+      <col style="width:120px;" />
+      <col style="width:125px;" />
+    </colgroup>
     <tr>
-      <td colspan="10" style="background:#0A4D3C;color:#FFFFFF;font-size:15pt;font-weight:bold;padding:12px;">
-        SAKURUANG - LAPORAN ANALISIS &amp; MUTASI KEUANGAN LENGKAP
+      <td colspan="10" style="background:#0A4D3C;color:#FFFFFF;font-size:14pt;font-weight:bold;padding:12px;">
+        SAKURUANG — LAPORAN KEUANGAN, UTANG/PIUTANG &amp; MUTASI LENGKAP
       </td>
     </tr>
     <tr>
       <td colspan="2" style="background:#EFEFE9;font-weight:bold;padding:6px;border:1px solid #D0D5DD;">Nama Akun</td>
       <td colspan="3" style="padding:6px;border:1px solid #D0D5DD;font-weight:bold;">${escapeHtml(
         report.accountName
-      )} (${escapeHtml(report.accountEmail)})</td>
+      )}${report.accountEmail ? ` (${escapeHtml(report.accountEmail)})` : ""}</td>
       <td colspan="2" style="background:#EFEFE9;font-weight:bold;padding:6px;border:1px solid #D0D5DD;">No. Referensi</td>
       <td colspan="3" style="padding:6px;border:1px solid #D0D5DD;font-family:Consolas,monospace;">${escapeHtml(
         report.reportId
@@ -1461,17 +1906,17 @@ export function generateReportExcelContent(
     </tr>
     <tr><td colspan="10"></td></tr>
 
-    <!-- BAGIAN 1: RINGKASAN VISUAL & ANALISIS EKSEKUTIF -->
+    <!-- RINGKASAN EKSEKUTIF -->
     <tr>
       <td colspan="10" style="background:#0D6E52;color:#FFFFFF;font-weight:bold;padding:8px;">
-        1. VISUALISASI ARUS KAS &amp; ANALISIS EKSEKUTIF
+        RINGKASAN ARUS KAS &amp; ANALISIS EKSEKUTIF
       </td>
     </tr>
     <tr style="background:#EFEFE9;font-weight:bold;">
-      <td colspan="3" style="border:1px solid #D0D5DD;padding:6px;">Komponen Arus Kas</td>
+      <td colspan="3" style="border:1px solid #D0D5DD;padding:6px;">Komponen</td>
       <td colspan="2" style="border:1px solid #D0D5DD;padding:6px;text-align:right;">Nominal (Rp)</td>
       <td colspan="3" style="border:1px solid #D0D5DD;padding:6px;">Visualisasi Proporsi</td>
-      <td colspan="2" style="border:1px solid #D0D5DD;padding:6px;">Keterangan Analisis</td>
+      <td colspan="2" style="border:1px solid #D0D5DD;padding:6px;">Keterangan</td>
     </tr>
     <tr>
       <td colspan="3" style="border:1px solid #D0D5DD;padding:6px;font-weight:bold;color:#0D6E52;">Total Uang Masuk (Kredit)</td>
@@ -1519,10 +1964,69 @@ export function generateReportExcelContent(
       .join("")}
     <tr><td colspan="10"></td></tr>
 
-    <!-- BAGIAN 2: DIAGRAM & RINCIAN KATEGORI -->
+    <!-- BAGIAN 1: KEBUTUHAN VS KEINGINAN -->
     <tr>
       <td colspan="10" style="background:#0D6E52;color:#FFFFFF;font-weight:bold;padding:8px;">
-        2. DIAGRAM PROPORSI &amp; RINCIAN KATEGORI
+        1. PEMETAAN KEBUTUHAN VS KEINGINAN (ACUAN 50 / 30 / 20)
+      </td>
+    </tr>
+    <tr style="background:#EFEFE9;font-weight:bold;">
+      <td colspan="3" style="border:1px solid #D0D5DD;padding:6px;">Kelompok Pengeluaran</td>
+      <td colspan="2" style="border:1px solid #D0D5DD;padding:6px;text-align:right;">Nominal (Rp)</td>
+      <td style="border:1px solid #D0D5DD;padding:6px;text-align:center;">Jumlah Pos</td>
+      <td colspan="2" style="border:1px solid #D0D5DD;padding:6px;">Proporsi Pengeluaran</td>
+      <td colspan="2" style="border:1px solid #D0D5DD;padding:6px;">Terhadap Pemasukan (Acuan)</td>
+    </tr>
+    <tr>
+      <td colspan="3" style="border:1px solid #D0D5DD;padding:6px;font-weight:bold;color:#0D6E52;">Kebutuhan (Needs · Target ≤50%)</td>
+      <td colspan="2" style="border:1px solid #D0D5DD;padding:6px;text-align:right;font-weight:bold;mso-number-format:'\\#\\,\\#\\#0';">${
+        nw.needsAmount
+      }</td>
+      <td style="border:1px solid #D0D5DD;padding:6px;text-align:center;">${
+        nw.needsCount
+      }</td>
+      <td colspan="2" style="border:1px solid #D0D5DD;padding:6px;font-family:Consolas,monospace;color:#0D6E52;">${buildTextProgressBar(
+        nw.needsShareOfExpense,
+        12
+      )} ${nw.needsShareOfExpense}%</td>
+      <td colspan="2" style="border:1px solid #D0D5DD;padding:6px;">${
+        nw.hasIncomeBase ? `${nw.needsPctOfIncome}% dari pemasukan` : "—"
+      }</td>
+    </tr>
+    <tr>
+      <td colspan="3" style="border:1px solid #D0D5DD;padding:6px;font-weight:bold;color:#9C5C0E;">Keinginan (Wants · Target ≤30%)</td>
+      <td colspan="2" style="border:1px solid #D0D5DD;padding:6px;text-align:right;font-weight:bold;mso-number-format:'\\#\\,\\#\\#0';">${
+        nw.wantsAmount
+      }</td>
+      <td style="border:1px solid #D0D5DD;padding:6px;text-align:center;">${
+        nw.wantsCount
+      }</td>
+      <td colspan="2" style="border:1px solid #D0D5DD;padding:6px;font-family:Consolas,monospace;color:#C4781A;">${buildTextProgressBar(
+        nw.wantsShareOfExpense,
+        12
+      )} ${nw.wantsShareOfExpense}%</td>
+      <td colspan="2" style="border:1px solid #D0D5DD;padding:6px;">${
+        nw.hasIncomeBase ? `${nw.wantsPctOfIncome}% dari pemasukan` : "—"
+      }</td>
+    </tr>
+    <tr>
+      <td colspan="3" style="border:1px solid #D0D5DD;padding:6px;font-weight:bold;color:#0D6E52;">Tabungan / Sisa (Target ≥20%)</td>
+      <td colspan="2" style="border:1px solid #D0D5DD;padding:6px;text-align:right;font-weight:bold;color:#0D6E52;mso-number-format:'\\#\\,\\#\\#0';">${Math.max(
+        0,
+        report.netCashflow
+      )}</td>
+      <td style="border:1px solid #D0D5DD;padding:6px;text-align:center;">—</td>
+      <td colspan="2" style="border:1px solid #D0D5DD;padding:6px;">Surplus Bersih</td>
+      <td colspan="2" style="border:1px solid #D0D5DD;padding:6px;font-weight:bold;">${
+        nw.hasIncomeBase ? `${nw.savingsPctOfIncome}% dari pemasukan` : "—"
+      }</td>
+    </tr>
+    <tr><td colspan="10"></td></tr>
+
+    <!-- BAGIAN 2: RINCIAN KATEGORI -->
+    <tr>
+      <td colspan="10" style="background:#0D6E52;color:#FFFFFF;font-weight:bold;padding:8px;">
+        2. RINCIAN KATEGORI &amp; PROPORSI VISUAL
       </td>
     </tr>
     <tr style="background:#EFEFE9;font-weight:bold;">
@@ -1605,10 +2109,32 @@ export function generateReportExcelContent(
       .join("")}
     <tr><td colspan="10"></td></tr>
 
-    <!-- BAGIAN 4: TABEL MUTASI UANG MASUK & KELUAR -->
+    <!-- BAGIAN 4: REKAP UTANG & PIUTANG -->
+    <tr>
+      <td colspan="10" style="background:#0D6E52;color:#FFFFFF;font-weight:bold;padding:8px;">
+        4. REKAP UTANG &amp; PIUTANG (${ds.items.length} CATATAN · SISA UTANG ${formatIDR(
+          ds.totalPayableOutstanding
+        )} · SISA PIUTANG ${formatIDR(ds.totalReceivableOutstanding)})
+      </td>
+    </tr>
+    <tr style="background:#EFEFE9;font-weight:bold;">
+      <td style="border:1px solid #D0D5DD;padding:6px;text-align:center;">No</td>
+      <td style="border:1px solid #D0D5DD;padding:6px;">Jenis</td>
+      <td style="border:1px solid #D0D5DD;padding:6px;">Pihak</td>
+      <td colspan="2" style="border:1px solid #D0D5DD;padding:6px;">Keperluan / Catatan</td>
+      <td style="border:1px solid #D0D5DD;padding:6px;">Jatuh Tempo</td>
+      <td style="border:1px solid #D0D5DD;padding:6px;">Status</td>
+      <td style="border:1px solid #D0D5DD;padding:6px;text-align:right;">Total (Rp)</td>
+      <td style="border:1px solid #D0D5DD;padding:6px;text-align:right;">Terbayar (Rp)</td>
+      <td style="border:1px solid #D0D5DD;padding:6px;text-align:right;">Sisa (Rp)</td>
+    </tr>
+    ${debtRows}
+    <tr><td colspan="10"></td></tr>
+
+    <!-- BAGIAN 5: BUKU MUTASI LENGKAP -->
     <tr>
       <td colspan="10" style="background:#0A4D3C;color:#FFFFFF;font-weight:bold;padding:8px;">
-        4. TABEL MUTASI UANG MASUK &amp; KELUAR LENGKAP (${
+        5. BUKU MUTASI UANG MASUK &amp; KELUAR LENGKAP (${
           report.mutationRows.length
         } TRANSAKSI)
       </td>
@@ -1645,22 +2171,16 @@ export function generateReportExcelContent(
 </html>`;
 }
 
-function escapeCsvCell(value: string | number): string {
-  const str = String(value ?? "");
-  if (/[",\n\r]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
-
 export function generateReportCsvContent(
   report: FinancialReportPayload
 ): string {
   const lines: string[] = [];
+  const nw = report.needsWantsSummary;
+  const ds = report.debtSummary;
 
   lines.push(
     [
-      "SAKURUANG - LAPORAN ANALISIS & MUTASI KEUANGAN",
+      "SAKURUANG - LAPORAN KEUANGAN, UTANG/PIUTANG & MUTASI",
       `${report.spaceName} (${report.spaceTypeLabel})`,
     ]
       .map(escapeCsvCell)
@@ -1672,7 +2192,9 @@ export function generateReportCsvContent(
   lines.push(
     [
       "Nama Akun",
-      `${report.accountName} (${report.accountEmail})`,
+      report.accountEmail
+        ? `${report.accountName} (${report.accountEmail})`
+        : report.accountName,
     ]
       .map(escapeCsvCell)
       .join(",")
@@ -1695,11 +2217,9 @@ export function generateReportCsvContent(
   );
   lines.push("");
 
-  lines.push("1. RINGKASAN ARUS KAS & ANALISIS EKSEKUTIF");
+  lines.push("RINGKASAN ARUS KAS & ANALISIS EKSEKUTIF");
   lines.push(
-    ["Indikator", "Nominal (Rp)", "Format Rupiah", "Visualisasi / Keterangan"].join(
-      ","
-    )
+    ["Indikator", "Nominal (Rp)", "Format Rupiah", "Keterangan"].join(",")
   );
   lines.push(
     [
@@ -1740,7 +2260,52 @@ export function generateReportCsvContent(
   }
   lines.push("");
 
-  lines.push("2. DIAGRAM PROPORSI & RINCIAN PER KATEGORI");
+  lines.push("1. PEMETAAN KEBUTUHAN VS KEINGINAN (ACUAN 50 / 30 / 20)");
+  lines.push(
+    [
+      "Kelompok",
+      "Nominal (Rp)",
+      "Jumlah Pos",
+      "Porsi Pengeluaran (%)",
+      "Terhadap Pemasukan (%)",
+    ].join(",")
+  );
+  lines.push(
+    [
+      "Kebutuhan (Target <=50%)",
+      nw.needsAmount,
+      nw.needsCount,
+      `${nw.needsShareOfExpense}%`,
+      nw.hasIncomeBase ? `${nw.needsPctOfIncome}%` : "-",
+    ]
+      .map(escapeCsvCell)
+      .join(",")
+  );
+  lines.push(
+    [
+      "Keinginan (Target <=30%)",
+      nw.wantsAmount,
+      nw.wantsCount,
+      `${nw.wantsShareOfExpense}%`,
+      nw.hasIncomeBase ? `${nw.wantsPctOfIncome}%` : "-",
+    ]
+      .map(escapeCsvCell)
+      .join(",")
+  );
+  lines.push(
+    [
+      "Tabungan / Sisa (Target >=20%)",
+      Math.max(0, report.netCashflow),
+      "-",
+      "-",
+      nw.hasIncomeBase ? `${nw.savingsPctOfIncome}%` : "-",
+    ]
+      .map(escapeCsvCell)
+      .join(",")
+  );
+  lines.push("");
+
+  lines.push("2. RINCIAN KATEGORI & PROPORSI");
   lines.push(
     [
       "Nama Kategori",
@@ -1749,7 +2314,6 @@ export function generateReportCsvContent(
       "Rata-Rata per Transaksi (Rp)",
       "Total Nominal (Rp)",
       "Porsi (%)",
-      "Visual Proporsi",
     ].join(",")
   );
   for (const cat of report.categoryBreakdown) {
@@ -1761,7 +2325,6 @@ export function generateReportCsvContent(
         cat.averageAmount,
         cat.totalAmount,
         `${cat.percentage}%`,
-        `${buildTextProgressBar(cat.percentage, 12)} ${cat.percentage}%`,
       ]
         .map(escapeCsvCell)
         .join(",")
@@ -1796,7 +2359,60 @@ export function generateReportCsvContent(
   }
   lines.push("");
 
-  lines.push("4. TABEL MUTASI UANG MASUK & KELUAR LENGKAP");
+  lines.push("4. REKAP UTANG & PIUTANG");
+  lines.push(
+    [
+      "No",
+      "Jenis",
+      "Pihak",
+      "Keperluan",
+      "Jatuh Tempo",
+      "Status",
+      "Total (Rp)",
+      "Terbayar (Rp)",
+      "Sisa (Rp)",
+      "Catatan",
+    ].join(",")
+  );
+  for (const item of ds.items) {
+    lines.push(
+      [
+        item.rowNumber,
+        item.typeLabel,
+        item.personName,
+        item.title,
+        item.dueDate ?? "-",
+        item.statusLabel,
+        item.totalAmount,
+        item.paidAmount,
+        item.remainingAmount,
+        item.note ?? "",
+      ]
+        .map(escapeCsvCell)
+        .join(",")
+    );
+  }
+  lines.push(
+    [
+      "",
+      "",
+      "",
+      "RINGKASAN SISA AKTIF",
+      "",
+      `Utang: ${formatIDR(ds.totalPayableOutstanding)} | Piutang: ${formatIDR(
+        ds.totalReceivableOutstanding
+      )}`,
+      "",
+      "",
+      ds.netDebtPosition,
+      "",
+    ]
+      .map(escapeCsvCell)
+      .join(",")
+  );
+  lines.push("");
+
+  lines.push("5. BUKU MUTASI UANG MASUK & KELUAR LENGKAP");
   lines.push(
     [
       "No",
@@ -1899,7 +2515,6 @@ export function triggerPrintHtmlReport(
   win.document.close();
   win.focus();
 
-  // Tunggu seluruh foto nota selesai dimuat sebelum dialog cetak muncul
   const images = Array.from(win.document.images);
   if (images.length === 0) {
     setTimeout(() => win.print(), 280);
@@ -1928,6 +2543,5 @@ export function triggerPrintHtmlReport(
     }
   }
 
-  // Fallback pengaman maksimal 4 detik agar dialog print tetap terbuka
-  setTimeout(runPrint, 4000);
+  setTimeout(runPrint, 4500);
 }

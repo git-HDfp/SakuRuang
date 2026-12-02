@@ -6,6 +6,8 @@ export type CategoryType = "income" | "expense";
 export type ExpenseNature = "need" | "want";
 export type SplitMethod = "equal" | "exact" | "percentage";
 export type SplitStatus = "open" | "settled";
+export type DebtType = "payable" | "receivable";
+export type DebtStatus = "open" | "partial" | "settled";
 
 export type ActionResult<T = void> =
   | { ok: true; data: T }
@@ -171,6 +173,26 @@ export interface SplitBillWithParticipants extends SplitBill {
   participants: SplitBillParticipant[];
 }
 
+export interface DebtRecord {
+  id: string;
+  space_id: string;
+  type: DebtType;
+  person_name: string;
+  title: string;
+  total_amount: number;
+  paid_amount: number;
+  remaining_amount: number;
+  progress_percentage: number;
+  due_date: string | null;
+  note: string | null;
+  status: DebtStatus;
+  settled_at: string | null;
+  created_by: string;
+  creator_name: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface MonthlyCashflowPoint {
   month: string;
   label: string;
@@ -263,6 +285,45 @@ export interface ReportWalletSummaryItem {
   sharePercentage: number;
 }
 
+export interface ReportNeedsWantsSummary {
+  needsAmount: number;
+  wantsAmount: number;
+  needsCount: number;
+  wantsCount: number;
+  needsShareOfExpense: number;
+  wantsShareOfExpense: number;
+  needsPctOfIncome: number;
+  wantsPctOfIncome: number;
+  savingsPctOfIncome: number;
+  hasIncomeBase: boolean;
+}
+
+export interface ReportDebtItem {
+  rowNumber: number;
+  type: DebtType;
+  typeLabel: string;
+  personName: string;
+  title: string;
+  dueDate: string | null;
+  dueStatusLabel: string;
+  totalAmount: number;
+  paidAmount: number;
+  remainingAmount: number;
+  status: DebtStatus;
+  statusLabel: string;
+  note: string | null;
+}
+
+export interface ReportDebtSummary {
+  totalPayableOutstanding: number;
+  totalReceivableOutstanding: number;
+  netDebtPosition: number;
+  activeCount: number;
+  overdueCount: number;
+  settledInPeriodCount: number;
+  items: ReportDebtItem[];
+}
+
 export interface ReportDailyTrendItem {
   date: string;
   label: string;
@@ -334,8 +395,10 @@ export interface FinancialReportPayload {
   };
   insights: string[];
   dailyTrend: ReportDailyTrendItem[];
+  needsWantsSummary: ReportNeedsWantsSummary;
   categoryBreakdown: ReportCategorySummaryItem[];
   walletBreakdown: ReportWalletSummaryItem[];
+  debtSummary: ReportDebtSummary;
   mutationRows: ReportMutationRow[];
   receiptAttachments: ReportReceiptAttachment[];
   transactions: TransactionWithRelations[];

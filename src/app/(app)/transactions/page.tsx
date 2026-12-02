@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import {
   getAppSessionContext,
+  getSpaceDebts,
   getSpaceTransactions,
 } from "@/lib/data/repository";
 import { getCurrentMonthKey } from "@/lib/format";
@@ -14,12 +15,16 @@ async function TransactionsContent() {
     redirect("/login");
   }
 
-  const transactions = await getSpaceTransactions(session.activeSpace.id);
+  const [transactions, debts] = await Promise.all([
+    getSpaceTransactions(session.activeSpace.id),
+    getSpaceDebts(session.activeSpace.id),
+  ]);
 
   return (
     <TransactionsClient
       session={session}
       initialTransactions={transactions}
+      debts={debts}
       currentMonth={getCurrentMonthKey()}
     />
   );

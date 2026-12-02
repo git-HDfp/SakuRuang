@@ -33,6 +33,7 @@ import {
   fetchReceiptAsBytesAndDataUrl,
 } from "@/lib/supabase/receipts";
 import type {
+  DebtRecord,
   ReportPeriodMode,
   TransactionWithRelations,
   Wallet,
@@ -47,6 +48,7 @@ export function ReportDownloadModal({
   spaceType,
   transactions,
   wallets,
+  debts = [],
   defaultMonth,
 }: {
   open: boolean;
@@ -57,6 +59,7 @@ export function ReportDownloadModal({
   spaceType: "personal" | "family";
   transactions: TransactionWithRelations[];
   wallets: Pick<Wallet, "id" | "name" | "balance">[];
+  debts?: DebtRecord[];
   defaultMonth?: string;
 }) {
   const latestTxDate = useMemo(() => {
@@ -104,6 +107,7 @@ export function ReportDownloadModal({
       },
       transactions,
       wallets,
+      debts,
     });
   }, [
     accountName,
@@ -117,6 +121,7 @@ export function ReportDownloadModal({
     endDate,
     transactions,
     wallets,
+    debts,
   ]);
 
   const receiptCount = reportPayload.receiptAttachments.length;
@@ -520,6 +525,28 @@ export function ReportDownloadModal({
                 </span>
                 <span className="font-mono font-medium text-[#141916] tabular-nums">
                   {formatIDR(reportPayload.netCashflow)}
+                </span>
+              </div>
+
+              <div className="pt-2 border-t border-[#141916]/[0.06] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#5A655E]">
+                <span>
+                  Kebutuhan{" "}
+                  <strong className="font-mono text-[#0D6E52] tabular-nums">
+                    {reportPayload.needsWantsSummary.needsShareOfExpense}%
+                  </strong>{" "}
+                  · Keinginan{" "}
+                  <strong className="font-mono text-[#9C5C0E] tabular-nums">
+                    {reportPayload.needsWantsSummary.wantsShareOfExpense}%
+                  </strong>
+                </span>
+                <span>
+                  Utang/Piutang di laporan:{" "}
+                  <strong className="font-mono text-[#141916] tabular-nums">
+                    {reportPayload.debtSummary.items.length} catatan
+                  </strong>
+                  {reportPayload.debtSummary.activeCount > 0
+                    ? ` (${reportPayload.debtSummary.activeCount} aktif)`
+                    : ""}
                 </span>
               </div>
             </div>

@@ -4,6 +4,7 @@ import {
   getAppSessionContext,
   getSpaceAnalytics,
   getSpaceBudgetsWithProgress,
+  getSpaceDebts,
   getSpaceSplitBills,
   getSpaceTransactions,
 } from "@/lib/data/repository";
@@ -19,11 +20,12 @@ async function DashboardContent() {
 
   const currentMonth = getCurrentMonthKey();
 
-  const [recentTransactions, budgets, splitBills, analytics] =
+  const [recentTransactions, budgets, splitBills, debts, analytics] =
     await Promise.all([
       getSpaceTransactions(session.activeSpace.id, { limit: 6 }),
       getSpaceBudgetsWithProgress(session.activeSpace.id, currentMonth),
       getSpaceSplitBills(session.activeSpace.id),
+      getSpaceDebts(session.activeSpace.id),
       getSpaceAnalytics(session.activeSpace.id, currentMonth),
     ]);
 
@@ -34,6 +36,7 @@ async function DashboardContent() {
       recentTransactions={recentTransactions}
       budgets={budgets}
       splitBills={splitBills}
+      debts={debts}
       analytics={analytics}
     />
   );
